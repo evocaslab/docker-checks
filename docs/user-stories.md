@@ -75,7 +75,7 @@ goal: get records a score can be computed from
 why: so that a tool that did not run never counts as a pass
 status: built
 accept:
-  - gwt: "Given a Dockerfile, when I run `docker-checks check --json`, then every line is a valid check-result/1 record and a missing tool is `unknown`."
+  - gwt: "Given a Dockerfile, when I run `docker-checks check --json`, then every line is a valid check-result/1 record and a wanted tool that is missing is `error`."
     test: json_is_one_valid_check_result_per_line
 proof:
   cmd: docker-checks check --json

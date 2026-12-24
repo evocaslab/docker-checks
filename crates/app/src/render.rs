@@ -260,7 +260,9 @@ impl Records<'_> {
                 }
                 Status::Missing => {
                     let evidence = format!("{} is not installed", tool.command());
-                    self.push(file, name, Outcome::Unknown, TOOL_WEIGHT, Some(evidence));
+                    // `error`, not `unknown`: a scoring policy may accept `unknown`, never a
+                    // wanted tool that could not run.
+                    self.push(file, name, Outcome::Error, TOOL_WEIGHT, Some(evidence));
                 }
                 Status::Failed(error) => {
                     self.push(file, name, Outcome::Error, TOOL_WEIGHT, Some(error.clone()));

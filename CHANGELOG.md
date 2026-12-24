@@ -6,3 +6,5 @@
   output, pre-commit hooks.
 - A rule catalogue ([docs/rules.md](docs/rules.md), `rules`, `explain`), a `docker-checks.toml` config, and skips
   that always need a reason and are reported when they match nothing.
+- A wanted hadolint or buildx that is not installed is recorded as `error`, so a strict score cannot accept a run
+  that skipped it.
