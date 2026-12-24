@@ -7,7 +7,7 @@ parts:
   purpose:
     present: [README.md, WHY.md]
   reasoning:
-    present: [WHY.md]
+    present: [WHY.md, docs/decisions/]
   design:
     present: [ARCHITECTURE.md, docs/user-stories.md]
   contract:
@@ -18,3 +18,6 @@ parts:
     present: [README.md, CONTRIBUTING.md]
   agents:
     present: [AGENTS.md, skills/docker-checks/SKILL.md]
+# The rules library never depends on the command.
+boundaries:
+  cmd: [scripts/check-boundaries.sh]

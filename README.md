@@ -10,6 +10,7 @@ built.
 Status: alpha. The name may still change, and nothing is published or released yet. Why this tool: [WHY.md](WHY.md).
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). What people use it for: [docs/user-stories.md](docs/user-stories.md).
 Name and look: [docs/brand.md](docs/brand.md). Changes: [CHANGELOG.md](CHANGELOG.md).
+Decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Quick start
 

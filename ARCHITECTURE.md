@@ -1,5 +1,7 @@
 # Architecture
 
+Reviewed against the code on 2026-12-24.
+
 ```mermaid
 flowchart LR
     F[Dockerfile] --> P[core: parse]
