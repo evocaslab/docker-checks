@@ -3,12 +3,14 @@
 mod build;
 mod catalogue;
 mod comments;
+mod fix;
 mod runtime;
 
 use crate::parse::{ParseError, parse};
 use crate::policy::{Comment, Located, Policy, Usage};
 
 pub use catalogue::{CATALOGUE, entry, markdown};
+pub use fix::Edit;
 
 /// One rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -81,6 +83,8 @@ pub struct Finding {
     pub line: usize,
     /// What is wrong here.
     pub detail: String,
+    /// The change that fixes it, when there is one.
+    pub edit: Option<Edit>,
 }
 
 impl Located for Finding {
@@ -100,10 +104,12 @@ pub struct Scan {
     pub findings: Vec<Finding>,
     /// The comments that skip rules.
     pub comments: Vec<Comment>,
+    /// Cache mounts without a name, by target.
+    unnamed: build::Unnamed,
 }
 
-/// A candidate finding: the instruction's index, the rule and the detail.
-type Candidate = (usize, Rule, String);
+/// A candidate finding: the instruction's index, the rule, the detail and the fix.
+type Candidate = (usize, Rule, String, Option<Edit>);
 
 /// Run every rule over the Dockerfile `text`; `also_minimal` adds image prefixes that count as a minimal base.
 ///
@@ -113,18 +119,25 @@ type Candidate = (usize, Rule, String);
 pub fn scan(text: &str, also_minimal: &[String]) -> Result<Scan, ParseError> {
     let file = parse(text)?;
     let mut candidates = runtime::check(&file, also_minimal);
-    candidates.extend(build::check(&file));
-    candidates.sort_by_key(|(index, rule, _)| (*index, *rule));
+    let mut unnamed = build::Unnamed::new();
+    candidates.extend(build::check(&file, &mut unnamed));
+    candidates.sort_by_key(|(index, rule, ..)| (*index, *rule));
     let findings = candidates
         .into_iter()
-        .filter_map(|(index, rule, detail)| {
+        .filter_map(|(index, rule, detail, edit)| {
             let line = file.instructions.get(index)?.line;
-            Some(Finding { rule, line, detail })
+            Some(Finding {
+                rule,
+                line,
+                detail,
+                edit,
+            })
         })
         .collect();
     Ok(Scan {
         findings,
         comments: comments::skips(&file),
+        unnamed,
     })
 }
 

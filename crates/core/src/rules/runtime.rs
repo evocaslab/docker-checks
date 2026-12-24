@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::fix::exec_form;
 use super::{Candidate, Rule};
 use crate::parse::{Dockerfile, Instruction};
 use crate::shell;
@@ -102,6 +103,7 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
             from_index,
             Rule::RuntimeBase,
             format!("runtime stage FROM {image} is not a minimal base"),
+            None,
         ));
     }
     let user = stage
@@ -118,11 +120,15 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
             from_index,
             Rule::RuntimeRoot,
             "runtime stage runs as root".to_owned(),
+            None,
         ));
     }
     for (offset, instruction) in stage.iter().enumerate() {
         if let Some((rule, detail)) = instruction_problem(instruction, minimal) {
-            found.push((from_index + 1 + offset, rule, detail));
+            let edit = (rule == Rule::ShellForm)
+                .then(|| exec_form(instruction))
+                .flatten();
+            found.push((from_index + 1 + offset, rule, detail, edit));
         }
     }
     found

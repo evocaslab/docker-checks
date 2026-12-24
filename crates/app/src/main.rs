@@ -2,6 +2,7 @@
 
 mod external;
 mod findings;
+mod fix;
 mod render;
 mod settings;
 
@@ -9,6 +10,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anyhow::Context as _;
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// `X.Y.Z (commit[-dirty])`.
@@ -67,6 +69,19 @@ struct Check {
     /// Skip a rule for this run; the reason is required.
     #[arg(long, value_name = "ID:REASON")]
     skip: Vec<String>,
+    #[command(flatten)]
+    without: Without,
+    /// Write the safe fixes into the files, then check them.
+    #[arg(long, conflicts_with = "diff")]
+    fix: bool,
+    /// Print the safe fixes as a diff and write nothing; the report goes to standard error.
+    #[arg(long, conflicts_with_all = ["json", "format"])]
+    diff: bool,
+}
+
+/// The external tools to leave out.
+#[derive(clap::Args)]
+struct Without {
     /// Do not run `docker buildx build --check`.
     #[arg(long)]
     no_buildx: bool,
@@ -89,10 +104,30 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
         files.push(PathBuf::from("Dockerfile"));
     }
     let tools = external::Tools {
-        buildx: !args.no_buildx,
-        hadolint: !args.no_hadolint,
+        buildx: !args.without.no_buildx,
+        hadolint: !args.without.no_hadolint,
     };
     let (policy, config) = settings::policy(args.config, &args.skip)?;
+    let mut patch = String::new();
+    if args.fix || args.diff {
+        for path in &files {
+            let Some(change) = fix::of(path, &policy, args.subject.as_deref()) else {
+                continue;
+            };
+            if args.diff {
+                patch.push_str(&change.diff(path));
+            } else {
+                std::fs::write(path, &change.new)
+                    .with_context(|| format!("cannot write {}", path.display()))?;
+                writeln!(
+                    std::io::stderr(),
+                    "{}: fixed {} finding(s)",
+                    path.display(),
+                    change.count
+                )?;
+            }
+        }
+    }
     let run = findings::run(&files, tools, policy, config);
     let format = if args.json { Format::Json } else { args.format };
     let text = match format {
@@ -107,6 +142,10 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
             render::json(&run, &subject)?
         }
     };
+    if args.diff {
+        std::io::stderr().write_all(text.as_bytes())?;
+        return Ok((patch, run.exit_code()));
+    }
     Ok((text, run.exit_code()))
 }
 

@@ -1,10 +1,11 @@
 //! Rules of the build: cache mounts and pinned bases, in every stage.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::fix::{Change, Edit};
 use super::runtime::shell_bodies;
 use super::{Candidate, Rule};
 use crate::parse::{Dockerfile, Instruction};
@@ -26,6 +27,10 @@ struct Mount {
     id: String,
     target: String,
     locked: bool,
+    /// Where to add `sharing=`, when the mount does not say.
+    sharing_at: Option<usize>,
+    /// Where to add an id, and the text before it.
+    id_at: Option<(usize, &'static str)>,
 }
 
 /// A tool whose dependency builds need a cache.
@@ -218,8 +223,21 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
     let (flags, _) = instruction.split_flags();
     flags
         .iter()
-        .filter_map(|flag| flag.strip_prefix("--mount="))
-        .filter_map(|spec| {
+        .filter_map(|flag| Some((*flag, flag.strip_prefix("--mount=")?)))
+        .filter_map(|(flag, spec)| {
+            // The byte after the flag, where more options go; a quoted value is left alone.
+            let after = |at: usize| instruction.source_at(at.checked_sub(1)?).map(|p| p + 1);
+            let start = flag
+                .as_ptr()
+                .addr()
+                .checked_sub(instruction.rest.as_ptr().addr())?;
+            let end = (!flag.contains(['"', '\'']))
+                .then(|| after(start + flag.len()))
+                .flatten();
+            let empty_id = flag
+                .find(",id=,")
+                .map(|at| at + 4)
+                .or_else(|| flag.ends_with(",id=").then_some(flag.len()));
             let options: HashMap<&str, &str> = spec
                 .split(',')
                 .filter_map(|part| part.split_once('='))
@@ -232,17 +250,33 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
                 id: expand(options.get("id").copied().unwrap_or_default(), vars),
                 target: expand(target, vars).trim_end_matches('/').to_owned(),
                 locked: options.get("sharing") == Some(&"locked"),
+                sharing_at: end.filter(|_| !options.contains_key("sharing")),
+                id_at: match empty_id {
+                    Some(at) => after(start + at).map(|p| (p, "")),
+                    None => end
+                        .filter(|_| !options.contains_key("id"))
+                        .map(|p| (p, ",id=")),
+                },
             })
         })
         .collect()
 }
 
 /// What one `RUN` breaks; `stage` learns whether it removed `docker-clean`.
-fn check_run(instruction: &Instruction, stage: &mut Stage) -> Vec<(Rule, String)> {
+fn check_run(
+    instruction: &Instruction,
+    stage: &mut Stage,
+    unnamed: &mut Unnamed,
+) -> Vec<(Rule, String, Option<Edit>)> {
     let mut vars = stage.vars.clone();
     let commands = run_commands(instruction);
     let calls: Vec<Call<'_>> = commands.iter().filter_map(|c| call(c, &mut vars)).collect();
     let mounts = cache_mounts(instruction, &vars);
+    for mount in &mounts {
+        if mount.id.is_empty() || mount.id == mount.target {
+            *unnamed.entry(mount.target.clone()).or_default() += 1;
+        }
+    }
     let dirs = |tool: Tool| -> Vec<String> {
         let (names, flags) = tool.cache_settings();
         let from_vars = names.iter().filter_map(|name| vars.get(*name).cloned());
@@ -267,6 +301,7 @@ fn check_run(instruction: &Instruction, stage: &mut Stage) -> Vec<(Rule, String)
             found.push((
                 Rule::CacheMount,
                 format!("{name} dependency build without a {name} cache mount"),
+                None,
             ));
         }
     }
@@ -288,12 +323,23 @@ fn check_run(instruction: &Instruction, stage: &mut Stage) -> Vec<(Rule, String)
                 found.push((
                     Rule::TargetLocked,
                     format!("cargo target cache {} without sharing=locked", mount.target),
+                    mount.sharing_at.map(|at| Edit {
+                        at: at..at,
+                        change: Change::Text(",sharing=locked".to_owned()),
+                    }),
                 ));
             }
             if is_target && mount.id.is_empty() {
                 found.push((
                     Rule::TargetId,
                     format!("cargo target cache {} without an id", mount.target),
+                    mount.id_at.map(|(at, prefix)| Edit {
+                        at: at..at,
+                        change: Change::CacheId {
+                            prefix,
+                            target: mount.target.clone(),
+                        },
+                    }),
                 ));
             }
         }
@@ -309,6 +355,7 @@ fn check_run(instruction: &Instruction, stage: &mut Stage) -> Vec<(Rule, String)
         found.push((
             Rule::AptDockerClean,
             "apt cache mount while docker-clean is in place".to_owned(),
+            None,
         ));
     }
     found
@@ -351,7 +398,10 @@ fn is_pinned(image: &str) -> bool {
         })
 }
 
-pub(super) fn check(file: &Dockerfile) -> Vec<Candidate> {
+/// How many cache mounts of each target have no name of their own.
+pub(super) type Unnamed = BTreeMap<String, usize>;
+
+pub(super) fn check(file: &Dockerfile, unnamed: &mut Unnamed) -> Vec<Candidate> {
     let mut global = Vars::new();
     let mut named: HashMap<String, usize> = HashMap::new();
     let mut stages: Vec<Stage> = Vec::new();
@@ -372,6 +422,7 @@ pub(super) fn check(file: &Dockerfile) -> Vec<Candidate> {
                         index,
                         Rule::BasePin,
                         format!("base image {image} is not pinned by tag and digest"),
+                        None,
                     ));
                 }
                 let stage = parent
@@ -391,14 +442,16 @@ pub(super) fn check(file: &Dockerfile) -> Vec<Candidate> {
             }
             "RUN" => {
                 if let Some(stage) = stages.last_mut() {
-                    let broken = check_run(instruction, stage);
+                    let broken = check_run(instruction, stage, unnamed);
                     found.extend(
                         broken
                             .into_iter()
-                            .map(|(rule, detail)| (index, rule, detail)),
+                            .map(|(rule, detail, edit)| (index, rule, detail, edit)),
                     );
                 }
             }
+            // A later build may mount the same cache; its id cannot be changed from here.
+            "ONBUILD" if instruction.rest.contains("type=cache") => unnamed.clear(),
             _ => {}
         }
     }

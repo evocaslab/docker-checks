@@ -227,3 +227,79 @@ fn version_names_the_commit() {
         "{out}"
     );
 }
+
+const CACHE: &str = "FROM scratch\r\n# keep me\r\nRUN --mount=type=cache,target=/app/target \\\r\n    cargo build\r\nUSER 1";
+
+/// Run `check` on `text` in a directory, and give the exit code, both outputs and the file after it.
+fn check_and_read(text: &str, args: &[&str]) -> (i32, String, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Dockerfile");
+    fs::write(&file, text).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("check")
+        .args(ALONE)
+        .args(["--subject", "Demo"])
+        .args(args)
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+        fs::read_to_string(file).unwrap(),
+    )
+}
+
+#[test]
+fn diff_prints_the_safe_fixes_and_writes_nothing() {
+    let (code, out, err, after) = check_and_read(CACHE, &["--diff"]);
+    assert_eq!(code, 1, "{err}");
+    assert_eq!(after, CACHE);
+    assert!(
+        out.starts_with("--- Dockerfile\n+++ Dockerfile\n@@ -1,5 +1,5 @@\n FROM scratch\r\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "+RUN --mount=type=cache,target=/app/target,sharing=locked,id=demo-target \\\r\n"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains("\n USER 1\n\\ No newline at end of file\n"),
+        "{out}"
+    );
+    assert!(err.contains("build-cargo-target-id"), "{err}");
+}
+
+#[test]
+fn fix_writes_the_safe_fixes_once_and_checks_the_result() {
+    let (code, out, err, after) = check_and_read(CACHE, &["--fix"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(err.contains("Dockerfile: fixed 2 finding(s)"), "{err}");
+    assert_eq!(
+        after,
+        CACHE.replace("/app/target", "/app/target,sharing=locked,id=demo-target")
+    );
+    let (code, _, err, again) = check_and_read(&after, &["--fix"]);
+    assert_eq!((code, again), (0, after), "{err}");
+    assert!(!err.contains("fixed"), "{err}");
+}
+
+#[test]
+fn fix_leaves_skipped_and_unsafe_findings() {
+    let text = "FROM scratch\nUSER 1\nCMD app\n";
+    let (code, out, _, after) = check_and_read(text, &["--fix"]);
+    assert_eq!((code, after.as_str()), (1, text), "{out}");
+    assert!(out.contains(r#"not applied: `CMD ["app"]`"#), "{out}");
+    let skip = [
+        "--fix",
+        "--skip",
+        "build-cargo-target-locked:one builder",
+        "--skip",
+        "build-cargo-target-id:one project",
+    ];
+    let (code, out, _, after) = check_and_read(CACHE, &skip);
+    assert_eq!((code, after.as_str()), (0, CACHE), "{out}");
+}

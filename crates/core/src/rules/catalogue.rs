@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use super::Rule;
-use crate::policy::{Basis, Entry, SKIP_NO_REASON, SKIP_UNUSED};
+use crate::policy::{Autofix, Basis, Entry, SKIP_NO_REASON, SKIP_UNUSED};
 
 const SINCE: &str = "0.1.0";
 
@@ -49,6 +49,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!("FROM debian:trixie-slim", digest!(), "\nUSER 10001\n"),
         good: concat!(app!(), "ENTRYPOINT [\"/app\"]\n"),
         fix: "Use distroless, scratch or Wolfi, or say why not: `# runtime-base: <reason>` above FROM.",
+        autofix: Autofix::No,
         weight: 50,
         basis: best!("choose-the-right-base-image"),
         since: SINCE,
@@ -62,6 +63,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: "FROM scratch\nENTRYPOINT [\"/app\"]\n",
         good: "FROM scratch\nUSER 10001:10001\nENTRYPOINT [\"/app\"]\n",
         fix: "Add `USER <uid>` or use a `:nonroot` tag.",
+        autofix: Autofix::No,
         weight: 70,
         basis: best!("user"),
         since: SINCE,
@@ -75,6 +77,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!(app!(), "ENTRYPOINT /app\n"),
         good: concat!(app!(), "ENTRYPOINT [\"/app\"]\n"),
         fix: "Use the exec form: `[\"/app\", \"arg\"]`.",
+        autofix: Autofix::Unsafe,
         weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#shell-and-exec-form"),
         since: SINCE,
@@ -88,6 +91,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!(app!(), "HEALTHCHECK CMD curl -f http://127.0.0.1/\n"),
         good: concat!(app!(), "HEALTHCHECK CMD [\"/app\", \"health\"]\n"),
         fix: "Call the app's own health command in exec form.",
+        autofix: Autofix::No,
         weight: 50,
         basis: Basis::Judgment,
         since: SINCE,
@@ -101,6 +105,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!(app!(), "RUN apt-get install -y git\n"),
         good: concat!(build!(), "RUN apt-get install -y git\n", app!()),
         fix: "Install in a build stage and COPY the result.",
+        autofix: Autofix::No,
         weight: 50,
         basis: Basis::Judgment,
         since: SINCE,
@@ -114,6 +119,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!(app!(), "ADD https://example.com/tool /tool\n"),
         good: concat!(app!(), "COPY tool /tool\n"),
         fix: "Fetch and verify it in a build stage.",
+        autofix: Autofix::No,
         weight: 60,
         basis: best!("add-or-copy"),
         since: SINCE,
@@ -132,6 +138,7 @@ pub static CATALOGUE: [Entry; 13] = [
             app!()
         ),
         fix: "Add `--mount=type=cache,target=<the tool's cache dir>` to the RUN.",
+        autofix: Autofix::No,
         weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/build/cache/optimize/#use-cache-mounts"),
         since: SINCE,
@@ -153,6 +160,7 @@ pub static CATALOGUE: [Entry; 13] = [
             app!()
         ),
         fix: "Add `sharing=locked` to the target dir mount.",
+        autofix: Autofix::Safe,
         weight: 60,
         basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
         since: SINCE,
@@ -174,6 +182,7 @@ pub static CATALOGUE: [Entry; 13] = [
             app!()
         ),
         fix: "Add `id=<project>-target` to the target dir mount.",
+        autofix: Autofix::Safe,
         weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
         since: SINCE,
@@ -187,6 +196,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: concat!("FROM debian:trixie-slim AS build\n", app!()),
         good: concat!(build!(), app!()),
         fix: "Write `name:tag@sha256:<digest>`.",
+        autofix: Autofix::No,
         weight: 60,
         basis: best!("pin-base-image-versions"),
         since: SINCE,
@@ -209,6 +219,7 @@ pub static CATALOGUE: [Entry; 13] = [
             app!()
         ),
         fix: "First run `rm -f /etc/apt/apt.conf.d/docker-clean`.",
+        autofix: Autofix::No,
         weight: 40,
         basis: Basis::Judgment,
         since: SINCE,
@@ -222,6 +233,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: "# docker-checks: ignore=runtime-root\nFROM scratch\n",
         good: "# docker-checks: ignore=runtime-root binds a privileged port\nFROM scratch\n",
         fix: "Add the reason after the rule id.",
+        autofix: Autofix::No,
         weight: 50,
         basis: Basis::Judgment,
         since: SINCE,
@@ -235,6 +247,7 @@ pub static CATALOGUE: [Entry; 13] = [
         bad: "# docker-checks: ignore=runtime-root binds a privileged port\nFROM scratch\nUSER 10001\n",
         good: "FROM scratch\nUSER 10001\n",
         fix: "Remove the skip.",
+        autofix: Autofix::No,
         weight: 40,
         basis: Basis::Judgment,
         since: SINCE,
@@ -279,11 +292,12 @@ pub fn markdown() -> String {
         // Writing into a `String` cannot fail.
         let _ = write!(
             out,
-            "\n## {}\n\n**{}** (weight {}, basis: {basis}, since {}{options})\n\n{}\n\n{}\n\nRaises it:\n\n\
+            "\n## {}\n\n**{}** (weight {}, basis: {basis}, auto-fix: {}, since {}{options})\n\n{}\n\n{}\n\nRaises it:\n\n\
              ```dockerfile\n{}```\n\nDoes not:\n\n```dockerfile\n{}```\n\nFix: {}\n",
             entry.id,
             entry.name,
             entry.weight,
+            entry.autofix.name(),
             entry.since,
             entry.what,
             entry.why,

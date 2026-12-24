@@ -7,4 +7,4 @@ mod shell;
 mod vars;
 
 pub use parse::{Dockerfile, Heredoc, Instruction, ParseError, parse};
-pub use rules::{CATALOGUE, Finding, Rule, Scan, broken, entry, markdown, scan};
+pub use rules::{CATALOGUE, Edit, Finding, Rule, Scan, broken, entry, markdown, scan};

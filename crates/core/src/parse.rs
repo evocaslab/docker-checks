@@ -45,9 +45,31 @@ pub struct Instruction {
     pub rest: String,
     /// The heredoc bodies, in order.
     pub heredocs: Vec<Heredoc>,
+    /// Where the pieces of the logical line sit in the source.
+    segments: Vec<Segment>,
+    /// Where `rest` starts in the logical line.
+    rest_start: usize,
+}
+
+/// One piece of a logical line: where it starts there and in the source, and its length, all in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Segment {
+    at: usize,
+    source: usize,
+    len: usize,
 }
 
 impl Instruction {
+    /// The position in the source of the byte at `at` of `rest`; `None` for a joining space.
+    #[must_use]
+    pub fn source_at(&self, at: usize) -> Option<usize> {
+        let at = at + self.rest_start;
+        self.segments
+            .iter()
+            .find(|s| (s.at..s.at + s.len).contains(&at))
+            .map(|s| s.source + (at - s.at))
+    }
+
     /// The leading `--flag` words and the text after them.
     #[must_use]
     pub fn split_flags(&self) -> (Vec<&str>, &str) {
@@ -96,13 +118,21 @@ fn is_skipped(line: &str) -> bool {
     line.is_empty() || line.starts_with('#')
 }
 
-/// The logical line that starts at `first`, and the number of its last source line.
+/// A logical line, the number of its last source line and where its pieces come from.
+struct Logical {
+    text: String,
+    end_line: usize,
+    segments: Vec<Segment>,
+}
+
+/// The logical line that starts at `first`; `source` is the whole file, which the lines are slices of.
 fn join_continuations(
+    source: &str,
     first: &str,
     line: usize,
     escape: char,
     rest: &mut Numbered<'_>,
-) -> (String, usize) {
+) -> Logical {
     let mut part = first.trim();
     let mut joined: Vec<&str> = Vec::new();
     let mut end_line = line;
@@ -117,7 +147,29 @@ fn join_continuations(
         end_line = number;
     }
     joined.push(part);
-    (joined.join(" ").trim().to_owned(), end_line)
+    let whole = joined.join(" ");
+    let lead = whole.len() - whole.trim_start().len();
+    let mut segments = Vec::new();
+    let mut at = 0;
+    for piece in joined {
+        // An empty piece may not be a slice of the source.
+        if let Some(offset) = piece.as_ptr().addr().checked_sub(source.as_ptr().addr())
+            && !piece.is_empty()
+            && at >= lead
+        {
+            segments.push(Segment {
+                at: at - lead,
+                source: offset,
+                len: piece.len(),
+            });
+        }
+        at += piece.len() + 1;
+    }
+    Logical {
+        text: whole.trim().to_owned(),
+        end_line,
+        segments,
+    }
 }
 
 /// The heredoc terminators that `rest` opens, with whether leading tabs are stripped.
@@ -196,12 +248,17 @@ pub fn parse(text: &str) -> Result<Dockerfile, ParseError> {
         if is_skipped(raw) {
             continue;
         }
-        let (logical, end_line) = join_continuations(raw, line, escape, &mut lines);
-        let (keyword, rest) = logical
+        let Logical {
+            text: logical,
+            end_line,
+            segments,
+        } = join_continuations(text, raw, line, escape, &mut lines);
+        let (keyword, tail) = logical
             .split_once(char::is_whitespace)
             .unwrap_or((&logical, ""));
         let keyword = keyword.to_ascii_uppercase();
-        let rest = rest.trim().to_owned();
+        let rest = tail.trim().to_owned();
+        let rest_start = logical.len() - tail.trim_start().len();
         let heredocs = read_heredocs(&keyword, &rest, line, &mut lines)?;
         instructions.push(Instruction {
             line,
@@ -209,6 +266,8 @@ pub fn parse(text: &str) -> Result<Dockerfile, ParseError> {
             keyword,
             rest,
             heredocs,
+            segments,
+            rest_start,
         });
     }
     Ok(Dockerfile {

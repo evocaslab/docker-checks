@@ -64,6 +64,28 @@ their state.
 
 Two more rules watch the skips: `skip-no-reason` and `skip-unused` (a skip that matches nothing any more).
 
+## Automatic fixes
+
+```bash
+docker-checks check --diff Dockerfile  # show the safe fixes as a patch, write nothing
+docker-checks check --fix Dockerfile   # write them, then check the result
+```
+
+A fix is applied only when the built image behaves the same; `rules` and `explain` show each rule's `fix: safe`,
+`unsafe` or `none`. Everything else in the file (comments, continuations, heredocs, line ends) stays byte for byte,
+and a skipped finding or a rule that is off is never fixed.
+
+| Rule | Fix |
+| --- | --- |
+| `build-cargo-target-locked` | safe: adds `sharing=locked`; an explicit `sharing=` is left for you to change |
+| `build-cargo-target-id` | safe: adds `id=<project>-target`; the first build after it starts with an empty cache |
+| `runtime-shell-form` | unsafe: the exec form of a plain command is shown, never written (signals and `PID 1` change) |
+
+`<project>` is `--subject`, else the name of the directory that holds the Dockerfile. With several target
+directories the path is part of the id. No id is written when another instruction mounts the same cache without
+being a cargo build, or in an `ONBUILD`, since that mount would stop seeing the files. A mount with quotes is left
+alone. Another Dockerfile that reads this cache by its path needs the same id.
+
 ## Skip or change a rule
 
 Every skip needs a reason, and a skipped finding is still listed and counted.

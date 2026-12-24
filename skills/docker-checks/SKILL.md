@@ -12,6 +12,7 @@ docker-checks check path/to/Dockerfile
 ```
 
 - Each finding is `file:line: rule detail; fix: ...`. Fix the cause.
+- `--diff` shows the safe fixes, `--fix` writes them; fix the other findings yourself.
 - Exit 0 is clean, 1 is findings, 2 means a file or a tool was not checked: report that, do not call it clean.
 - `docker-checks explain <rule-id>` says why a rule exists and how to fix a finding.
 - Skip a finding only with a real reason: `# docker-checks: ignore=<rule-id> added=YYYY-MM-DD <reason>` above

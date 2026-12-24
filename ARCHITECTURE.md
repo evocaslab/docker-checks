@@ -27,3 +27,7 @@ flowchart LR
 
 The parser keeps what the rules need and no more. Rules read instructions, not text lines, so a continuation or a
 heredoc cannot hide a command.
+
+A fix is an edit of a byte range of the source (`crates/core/src/rules/fix.rs`), so what it does not touch stays.
+The parser records where each piece of a joined line came from for that. `crates/app/src/fix.rs` applies the edits
+of the findings the policy keeps, or prints them as a diff.
