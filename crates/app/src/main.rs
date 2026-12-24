@@ -39,9 +39,6 @@ enum Command {
         /// Print the rules page in Markdown.
         #[arg(long)]
         markdown: bool,
-        /// Print the rules as one `rules-export/1` JSON document; the config is not part of it.
-        #[arg(long, conflicts_with_all = ["markdown", "config"])]
-        json: bool,
     },
     /// Print what one rule is: why, examples, fix, weight and basis.
     Explain {
@@ -158,10 +155,6 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
     let (text, code) = match cli.command {
         Command::Check(args) => check(args)?,
         Command::Rules { markdown: true, .. } => (docker_checks_core::markdown(), 0),
-        Command::Rules { json: true, .. } => (
-            docker_checks_core::export("docker-checks", env!("CARGO_PKG_VERSION")),
-            0,
-        ),
         Command::Rules { config, .. } => (settings::list(config)?, 0),
         Command::Explain { id } => (settings::explain(&id)?, 0),
         Command::AgentHelp => (AGENT_HELP.to_owned(), 0),
