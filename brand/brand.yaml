@@ -1,0 +1,15 @@
+# Brand source of truth. The name is a working name; no logo yet.
+schema: 1
+
+languages:
+  - {code: en, label: Eng, name: English}
+default_language: en
+
+name:
+  en: docker-checks
+tagline:
+  en: Dockerfile rules, docker build --check and hadolint in one report.
+mission:
+  en: One command says what is wrong with a Dockerfile, whichever checker found it.
+vision:
+  en: No image ships a shell it does not need or downloads a dependency twice.

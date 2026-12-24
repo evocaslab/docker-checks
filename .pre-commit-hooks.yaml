@@ -1,0 +1,13 @@
+# prek only: upstream pre-commit runs `cargo install --path .`, which a virtual workspace refuses.
+- id: docker-checks
+  name: docker-checks
+  description: Check Dockerfiles against the runtime and build rules.
+  entry: docker-checks check --no-buildx --no-hadolint
+  language: rust
+  files: &dockerfiles '(^|/)(Dockerfile|Containerfile)(\.[^/]*)?$|\.(Dockerfile|dockerfile)$'
+- id: docker-checks-all
+  name: docker-checks with BuildKit and hadolint
+  description: The same, plus docker build --check and hadolint; needs both installed.
+  entry: docker-checks check
+  language: rust
+  files: *dockerfiles

@@ -1,0 +1,32 @@
+# Runs only when the maintainer pushes a version tag: the gate, then a GitHub release with a Linux binary.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -czf "docker-checks-$GITHUB_REF_NAME-linux-x86_64.tar.gz" -C target/release docker-checks
+          gh release create "$GITHUB_REF_NAME" docker-checks-*.tar.gz --verify-tag --generate-notes

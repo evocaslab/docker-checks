@@ -1,0 +1,26 @@
+[package]
+name = "docker-checks"
+description = "Check Dockerfiles: runtime and build rules, with docker build --check and hadolint in one report"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "docker-checks"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+docker_checks_core = { workspace = true }
+ommascore-core.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

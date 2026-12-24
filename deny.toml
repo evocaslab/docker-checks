@@ -1,0 +1,23 @@
+# cargo-deny: advisories, licenses, bans and sources.
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+# A dependency whose license is not listed fails; add one only after reading it, with a reason.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "ISC", "Unicode-3.0"]
+# The workspace's own crates are private.
+private = { ignore = true }
+# Allow-list entries stay when no dependency uses them yet.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between the workspace's own (private) crates carry no version.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

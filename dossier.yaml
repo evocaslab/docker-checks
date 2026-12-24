@@ -1,0 +1,20 @@
+# The repo dossier: which documents explain this repo. Checked by `dossier check`.
+schema: 1
+kind: cli
+parts:
+  identity:
+    present: [brand/brand.yaml, docs/brand.md]
+  purpose:
+    present: [README.md, WHY.md]
+  reasoning:
+    present: [WHY.md]
+  design:
+    present: [ARCHITECTURE.md, docs/user-stories.md]
+  contract:
+    present: [README.md, CHANGELOG.md]
+  trust:
+    present: [LICENSE]
+  help:
+    present: [README.md, CONTRIBUTING.md]
+  agents:
+    present: [AGENTS.md, skills/docker-checks/SKILL.md]
