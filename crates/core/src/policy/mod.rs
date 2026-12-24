@@ -414,13 +414,15 @@ fn comment_problems(comments: &[Comment], used: &Used, ran: impl Fn(&str) -> boo
             .filter(|rule| judged && ran(rule) && !matched(rule))
             .collect();
         if !stale.is_empty() {
+            let why = if comment.covers.is_empty() {
+                "is attached to nothing; put it directly above what it skips"
+            } else {
+                "matches no finding here; remove it"
+            };
             problems.push(Problem {
                 rule: SKIP_UNUSED,
                 line,
-                detail: format!(
-                    "the skip of {} matches no finding here; remove it",
-                    stale.join(", ")
-                ),
+                detail: format!("the skip of {} {why}", stale.join(", ")),
             });
         }
     }

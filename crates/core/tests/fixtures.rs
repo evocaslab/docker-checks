@@ -147,3 +147,10 @@ fn another_minimal_base_is_an_option() {
     let with = scan(text, &["registry.example.com/base/".to_owned()]).unwrap();
     assert!(with.findings.iter().all(|f| f.rule != Rule::RuntimeBase));
 }
+
+#[test]
+fn a_runtime_base_marker_on_an_earlier_stage_is_not_an_unused_skip() {
+    let text = "# runtime-base: git is needed\nFROM scratch AS tools\nFROM scratch\nUSER 1\n";
+    let ids = broken(text).unwrap();
+    assert!(!ids.contains(&"skip-unused"), "{ids:?}");
+}

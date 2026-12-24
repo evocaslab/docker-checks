@@ -2,7 +2,8 @@
 //!
 //! `# docker-checks: ignore=<id>[,<id>] [added=YYYY-MM-DD] <reason>` counts in the comment block above an
 //! instruction or inside it. The markers `# runtime-base: <reason>` and `# build-cache: <reason>` count on the
-//! instruction's first line or the line directly above.
+//! instruction's first line or the line directly above. A `# runtime-base:` marker on an earlier stage is left
+//! alone.
 
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
@@ -63,6 +64,12 @@ fn in_heredoc(file: &Dockerfile, line: usize) -> bool {
 }
 
 pub(super) fn skips(file: &Dockerfile) -> Vec<Comment> {
+    let last_from = file
+        .instructions
+        .iter()
+        .rev()
+        .find(|i| i.keyword == "FROM")
+        .map(|i| i.line);
     let mut found = Vec::new();
     for (index, text) in file.lines.iter().enumerate() {
         let line = index + 1;
@@ -92,9 +99,17 @@ pub(super) fn skips(file: &Dockerfile) -> Vec<Comment> {
                 &BUILD
             };
             let reason = marker.get(2).map(|m| m.as_str().trim().to_owned());
+            let covers = covered(file, line, false);
+            // Any stage may carry the marker (a build can target it); only the last one is judged.
+            let other_stage = runtime
+                && !covers.is_empty()
+                && !last_from.is_some_and(|from| covers.contains(&from));
+            if other_stage {
+                continue;
+            }
             found.push(Comment {
                 line,
-                covers: covered(file, line, false),
+                covers,
                 rules: rules.iter().map(|rule| rule.id().to_owned()).collect(),
                 group: true,
                 reason: reason.filter(|r| !r.is_empty()),
