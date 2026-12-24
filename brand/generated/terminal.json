@@ -1,0 +1,310 @@
+{
+  "generator": "brandforge",
+  "no_color": {
+    "env": "NO_COLOR",
+    "rule": "When the NO_COLOR environment variable is set and not empty, print no colour (no SGR colour codes at all).",
+    "url": "https://no-color.org"
+  },
+  "sgr": "Wrap text as ESC[<fg>m ... ESC[0m; pick truecolor when COLORTERM is truecolor or 24bit.",
+  "distance": "CIEDE2000",
+  "backgrounds": {
+    "dark": "#1E1E1E",
+    "light": "#FFFFFF"
+  },
+  "text_roles": [
+    "ink",
+    "muted",
+    "primary",
+    "on-primary"
+  ],
+  "roles": {
+    "paper": {
+      "light": {
+        "truecolor": {
+          "hex": "#FFFFFF",
+          "fg": "38;2;255;255;255",
+          "bg": "48;2;255;255;255"
+        },
+        "xterm256": {
+          "index": 231,
+          "hex": "#FFFFFF",
+          "fg": "38;5;231",
+          "bg": "48;5;231"
+        },
+        "ansi16": {
+          "index": 15,
+          "name": "bright-white",
+          "hex": "#FFFFFF",
+          "fg": "97"
+        },
+        "contrast": {
+          "dark": 16.67,
+          "light": 1.0
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#0D1117",
+          "fg": "38;2;13;17;23",
+          "bg": "48;2;13;17;23"
+        },
+        "xterm256": {
+          "index": 233,
+          "hex": "#121212",
+          "fg": "38;5;233",
+          "bg": "48;5;233"
+        },
+        "ansi16": {
+          "index": 0,
+          "name": "black",
+          "hex": "#000000",
+          "fg": "30"
+        },
+        "contrast": {
+          "dark": 1.14,
+          "light": 18.92
+        }
+      }
+    },
+    "surface": {
+      "light": {
+        "truecolor": {
+          "hex": "#F3F5F7",
+          "fg": "38;2;243;245;247",
+          "bg": "48;2;243;245;247"
+        },
+        "xterm256": {
+          "index": 255,
+          "hex": "#EEEEEE",
+          "fg": "38;5;255",
+          "bg": "48;5;255"
+        },
+        "ansi16": {
+          "index": 15,
+          "name": "bright-white",
+          "hex": "#FFFFFF",
+          "fg": "97"
+        },
+        "contrast": {
+          "dark": 15.25,
+          "light": 1.09
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#161B22",
+          "fg": "38;2;22;27;34",
+          "bg": "48;2;22;27;34"
+        },
+        "xterm256": {
+          "index": 234,
+          "hex": "#1C1C1C",
+          "fg": "38;5;234",
+          "bg": "48;5;234"
+        },
+        "ansi16": {
+          "index": 0,
+          "name": "black",
+          "hex": "#000000",
+          "fg": "30"
+        },
+        "contrast": {
+          "dark": 1.04,
+          "light": 17.3
+        }
+      }
+    },
+    "ink": {
+      "light": {
+        "truecolor": {
+          "hex": "#16191D",
+          "fg": "38;2;22;25;29",
+          "bg": "48;2;22;25;29"
+        },
+        "xterm256": {
+          "index": 234,
+          "hex": "#1C1C1C",
+          "fg": "38;5;234",
+          "bg": "48;5;234"
+        },
+        "ansi16": {
+          "index": 0,
+          "name": "black",
+          "hex": "#000000",
+          "fg": "30"
+        },
+        "contrast": {
+          "dark": 1.06,
+          "light": 17.63
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#E8ECF1",
+          "fg": "38;2;232;236;241",
+          "bg": "48;2;232;236;241"
+        },
+        "xterm256": {
+          "index": 255,
+          "hex": "#EEEEEE",
+          "fg": "38;5;255",
+          "bg": "48;5;255"
+        },
+        "ansi16": {
+          "index": 7,
+          "name": "white",
+          "hex": "#E5E5E5",
+          "fg": "37"
+        },
+        "contrast": {
+          "dark": 14.05,
+          "light": 1.19
+        }
+      }
+    },
+    "muted": {
+      "light": {
+        "truecolor": {
+          "hex": "#57606A",
+          "fg": "38;2;87;96;106",
+          "bg": "48;2;87;96;106"
+        },
+        "xterm256": {
+          "index": 59,
+          "hex": "#5F5F5F",
+          "fg": "38;5;59",
+          "bg": "48;5;59"
+        },
+        "ansi16": {
+          "index": 8,
+          "name": "bright-black",
+          "hex": "#7F7F7F",
+          "fg": "90"
+        },
+        "contrast": {
+          "dark": 2.61,
+          "light": 6.39
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#9DA7B3",
+          "fg": "38;2;157;167;179",
+          "bg": "48;2;157;167;179"
+        },
+        "xterm256": {
+          "index": 248,
+          "hex": "#A8A8A8",
+          "fg": "38;5;248",
+          "bg": "48;5;248"
+        },
+        "ansi16": {
+          "index": 8,
+          "name": "bright-black",
+          "hex": "#7F7F7F",
+          "fg": "90"
+        },
+        "contrast": {
+          "dark": 6.84,
+          "light": 2.44
+        }
+      }
+    },
+    "primary": {
+      "light": {
+        "truecolor": {
+          "hex": "#9A3412",
+          "fg": "38;2;154;52;18",
+          "bg": "48;2;154;52;18"
+        },
+        "xterm256": {
+          "index": 124,
+          "hex": "#AF0000",
+          "fg": "38;5;124",
+          "bg": "48;5;124"
+        },
+        "ansi16": {
+          "index": 1,
+          "name": "red",
+          "hex": "#CD0000",
+          "fg": "31"
+        },
+        "contrast": {
+          "dark": 2.28,
+          "light": 7.31
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#EC805C",
+          "fg": "38;2;236;128;92",
+          "bg": "48;2;236;128;92"
+        },
+        "xterm256": {
+          "index": 209,
+          "hex": "#FF875F",
+          "fg": "38;5;209",
+          "bg": "48;5;209"
+        },
+        "ansi16": {
+          "index": 9,
+          "name": "bright-red",
+          "hex": "#FF0000",
+          "fg": "91"
+        },
+        "contrast": {
+          "dark": 6.2,
+          "light": 2.69
+        }
+      }
+    },
+    "on-primary": {
+      "light": {
+        "truecolor": {
+          "hex": "#FFFFFF",
+          "fg": "38;2;255;255;255",
+          "bg": "48;2;255;255;255"
+        },
+        "xterm256": {
+          "index": 231,
+          "hex": "#FFFFFF",
+          "fg": "38;5;231",
+          "bg": "48;5;231"
+        },
+        "ansi16": {
+          "index": 15,
+          "name": "bright-white",
+          "hex": "#FFFFFF",
+          "fg": "97"
+        },
+        "contrast": {
+          "dark": 16.67,
+          "light": 1.0
+        }
+      },
+      "dark": {
+        "truecolor": {
+          "hex": "#0D1117",
+          "fg": "38;2;13;17;23",
+          "bg": "48;2;13;17;23"
+        },
+        "xterm256": {
+          "index": 233,
+          "hex": "#121212",
+          "fg": "38;5;233",
+          "bg": "48;5;233"
+        },
+        "ansi16": {
+          "index": 0,
+          "name": "black",
+          "hex": "#000000",
+          "fg": "30"
+        },
+        "contrast": {
+          "dark": 1.14,
+          "light": 18.92
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,6 @@
-# Brand source of truth. The name is a working name; no logo yet.
+# Brand source of truth. The name is a working name; brandforge draws the mark from `mark:` (a light kit, no masters).
 schema: 1
+profile: cli
 
 languages:
   - {code: en, label: Eng, name: English}
@@ -8,8 +9,20 @@ default_language: en
 name:
   en: docker-checks
 tagline:
-  en: Dockerfile rules, docker build --check and hadolint in one report.
+  en: "One report: Dockerfile rules, BuildKit checks and hadolint."
 mission:
   en: One command says what is wrong with a Dockerfile, whichever checker found it.
 vision:
   en: No image ships a shell it does not need or downloads a dependency twice.
+
+# Burnt orange, to stay well away from the blue of Docker's own logo.
+mark: {colour: "#9A3412"}
+
+legal:
+  owner: EvoCASLab
+  artwork_license: LicenseRef-Brand
+  license_file: legal/LicenseRef-Brand.txt
+  trademark:
+    en: >-
+      "docker-checks" (as used for this project) and its logo are marks of EvoCASLab. "Docker" is a trademark of
+      Docker, Inc.; this project is not affiliated with or endorsed by Docker, Inc.

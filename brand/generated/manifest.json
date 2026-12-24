@@ -1,0 +1,136 @@
+{
+  "generator": "brandforge",
+  "version": "0.3.0",
+  "files": [
+    {
+      "path": "generated/REUSE.snippet.toml",
+      "bytes": 458,
+      "sha256": "e1f5652032e3cb9e1f42588f1bcfb5e19909e28082227d0748c0b3b7cbfc1556"
+    },
+    {
+      "path": "generated/banner-dark.svg",
+      "bytes": 25686,
+      "sha256": "02f4b71019ff9d227d58860ff93a149e9168965040f29a67f63873d1fd0e8a9f"
+    },
+    {
+      "path": "generated/banner.svg",
+      "bytes": 25686,
+      "sha256": "a3da7fec59e428901b0731f205d3a7f340f140a105261a0363d4097f76bdb97d"
+    },
+    {
+      "path": "generated/favicon.svg",
+      "bytes": 560,
+      "sha256": "3620567213113720fe79066318edfd0f257eaa8311bf2bbab2eca3eb61c480dc"
+    },
+    {
+      "path": "generated/mark-dark.svg",
+      "bytes": 932,
+      "sha256": "fc9c0f2d5b71bee3fc4f135b5b21d0752fd1bc45af748fd04dcdf9c659c42cd5"
+    },
+    {
+      "path": "generated/mark.svg",
+      "bytes": 932,
+      "sha256": "695e2a5502e08e74b0f8078159790cbaeb733ced54317e3e4d5592b7dd3f4c1f"
+    },
+    {
+      "path": "generated/readme-header.md",
+      "bytes": 183,
+      "sha256": "a2efa42ba0d28bd64fbce3dc4db99d43d7f6b40db70e1a0c5476c16578125874"
+    },
+    {
+      "path": "generated/small-mark-dark.svg",
+      "bytes": 444,
+      "sha256": "ab0fc13b8cbb0146275fdce370c32eaca79fbb82650dd00f9e4f2014c11259d2"
+    },
+    {
+      "path": "generated/small-mark.svg",
+      "bytes": 444,
+      "sha256": "9025098cf641be70c13480ab2dd36d0c33f39b38593f6c65ccaaf3358595f3ac"
+    },
+    {
+      "path": "generated/terminal.json",
+      "bytes": 6756,
+      "sha256": "2d0091b99ea3531ad865024c69fe5cd801938ab763334549922aa4c78f94286a"
+    },
+    {
+      "path": "generated/tokens.css",
+      "bytes": 1014,
+      "sha256": "4a08001f69bf3000a0cc08a1e7ab1f4346dbb5f77090c6c49cda13beec485fa2"
+    },
+    {
+      "path": "generated/tokens.json",
+      "bytes": 3158,
+      "sha256": "7b1970038aa468e22f22436d54f507f70a8ee074163ee0f30e0c7e46fe149b7e"
+    },
+    {
+      "path": "generated/wordmark-dark.svg",
+      "bytes": 6145,
+      "sha256": "8d2b2a58ddb7a52d0470131cdf7d359a1fca4ce898701c973bcab33e6c45cb01"
+    },
+    {
+      "path": "generated/wordmark.svg",
+      "bytes": 6145,
+      "sha256": "8d649cf80b901c00b8110038931cf0522e7a4537e59bd91e19535fb4b208a226"
+    }
+  ],
+  "rasters": [
+    {
+      "path": "generated/png/favicon-16.png",
+      "width": 16,
+      "height": 16
+    },
+    {
+      "path": "generated/png/favicon-32.png",
+      "width": 32,
+      "height": 32
+    },
+    {
+      "path": "generated/png/favicon-48.png",
+      "width": 48,
+      "height": 48
+    },
+    {
+      "path": "generated/png/apple-touch-icon.png",
+      "width": 180,
+      "height": 180
+    },
+    {
+      "path": "generated/png/icon-192.png",
+      "width": 192,
+      "height": 192
+    },
+    {
+      "path": "generated/png/icon-512.png",
+      "width": 512,
+      "height": 512
+    },
+    {
+      "path": "generated/png/avatar-400.png",
+      "width": 400,
+      "height": 400
+    },
+    {
+      "path": "generated/png/avatar-1024.png",
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "path": "generated/png/social-1200x630.png",
+      "width": 1200,
+      "height": 630
+    },
+    {
+      "path": "generated/png/social-1280x640.png",
+      "width": 1280,
+      "height": 640
+    },
+    {
+      "path": "generated/favicon.ico",
+      "embeds": [
+        "generated/png/favicon-16.png",
+        "generated/png/favicon-32.png",
+        "generated/png/favicon-48.png"
+      ]
+    }
+  ]
+}
