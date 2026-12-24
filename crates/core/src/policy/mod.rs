@@ -27,6 +27,29 @@ pub enum Basis {
     Judgment,
 }
 
+/// Whether a finding of a rule can be fixed by the tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Autofix {
+    /// The result behaves the same: applied on request.
+    Safe,
+    /// The result may behave differently: only shown.
+    Unsafe,
+    /// No automatic fix.
+    No,
+}
+
+impl Autofix {
+    /// As the list and the docs name it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Safe => "safe",
+            Self::Unsafe => "unsafe",
+            Self::No => "none",
+        }
+    }
+}
+
 /// The catalogue entry of one rule: what the command line, the records and the docs page show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
@@ -44,6 +67,8 @@ pub struct Entry {
     pub good: &'static str,
     /// How to fix a finding.
     pub fix: &'static str,
+    /// Whether the tool can apply it.
+    pub autofix: Autofix,
     /// How much it counts, 0 to 100.
     pub weight: u8,
     /// What it rests on.

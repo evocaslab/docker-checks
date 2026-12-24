@@ -56,10 +56,11 @@ pub fn list(config: Option<PathBuf>) -> anyhow::Result<String> {
         // Writing into a `String` cannot fail.
         let _ = writeln!(
             out,
-            "{:<26} {:>3}  {:<4}  {}",
+            "{:<26} {:>3}  {:<4}  fix: {:<6}  {}",
             item.id,
             item.weight,
             policy.describe(item.id),
+            item.autofix.name(),
             item.name
         );
     }
@@ -78,13 +79,14 @@ pub fn explain(id: &str) -> anyhow::Result<String> {
     };
     let indent = |text: &str| format!("    {}\n", text.trim_end().replace('\n', "\n    "));
     Ok(format!(
-        "{}: {}\n\nWhat: {}\nWhy: {}\nFix: {}\nWeight: {}\nBasis: {basis}\nSince: {}\n\nRaises it:\n{}\n\
+        "{}: {}\n\nWhat: {}\nWhy: {}\nFix: {}\nAuto-fix: {}\nWeight: {}\nBasis: {basis}\nSince: {}\n\nRaises it:\n{}\n\
          Does not:\n{}",
         item.id,
         item.name,
         item.what,
         item.why,
         item.fix,
+        item.autofix.name(),
         item.weight,
         item.since,
         indent(item.bad),

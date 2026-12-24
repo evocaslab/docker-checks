@@ -12,6 +12,7 @@ The code map is in [ARCHITECTURE.md](../ARCHITECTURE.md); the commands are in th
 | US-3 | accept a finding and say why | developer | built |
 | US-4 | get records a score can be computed from | CI job | built |
 | US-5 | read why a rule exists and change it for one repository | developer | built |
+| US-6 | fix what can be fixed without changing behaviour | developer | built |
 
 ## US-1: stop a bad Dockerfile from landing
 
@@ -97,4 +98,24 @@ accept:
     test: a_config_turns_a_rule_off_aloud_and_refuses_unknown_ids
 proof:
   cmd: docker-checks rules
+```
+
+## US-6: fix what can be fixed without changing behaviour
+
+```yaml
+schema: 1
+id: US-6
+actor: developer
+goal: fix what can be fixed without changing behaviour
+why: so that the mechanical findings cost no editing and no surprise
+status: built
+accept:
+  - gwt: "Given a cargo target cache without sharing or id, when I run `docker-checks check --fix`, then sharing is added, an id is only proposed, the rest of the file is unchanged and a second run changes nothing."
+    test: fix_writes_the_safe_fixes_once_and_checks_the_result
+  - gwt: "Given the same file, when I run `docker-checks check --diff`, then the patch is printed and nothing is written."
+    test: diff_prints_the_safe_fixes_and_writes_nothing
+  - gwt: "Given a shell-form CMD or a skipped finding, when I run `--fix`, then the file stays."
+    test: fix_leaves_skipped_and_unsafe_findings
+proof:
+  cmd: docker-checks check --diff
 ```

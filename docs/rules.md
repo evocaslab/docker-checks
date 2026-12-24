@@ -6,7 +6,7 @@ Every rule is on by default. See the [README](../README.md#skip-or-change-a-rule
 
 ## runtime-base
 
-**minimal runtime base** (weight 50, basis: [source](https://docs.docker.com/build/building/best-practices/#choose-the-right-base-image), since 0.1.0, options: `also-minimal`)
+**minimal runtime base** (weight 50, basis: [source](https://docs.docker.com/build/building/best-practices/#choose-the-right-base-image), auto-fix: none, since 0.1.0, options: `also-minimal`)
 
 The last stage starts from an image other than scratch, distroless, Chainguard or a hardened image.
 
@@ -30,7 +30,7 @@ Fix: Use distroless, scratch or Wolfi, or say why not: `# runtime-base: <reason>
 
 ## runtime-root
 
-**no root at runtime** (weight 70, basis: [source](https://docs.docker.com/build/building/best-practices/#user), since 0.1.0)
+**no root at runtime** (weight 70, basis: [source](https://docs.docker.com/build/building/best-practices/#user), auto-fix: none, since 0.1.0)
 
 The last stage runs as root: no USER, or USER root or 0.
 
@@ -55,7 +55,7 @@ Fix: Add `USER <uid>` or use a `:nonroot` tag.
 
 ## runtime-shell-form
 
-**exec form** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#shell-and-exec-form), since 0.1.0)
+**exec form** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#shell-and-exec-form), auto-fix: unsafe, since 0.1.0)
 
 ENTRYPOINT or CMD of the last stage is in shell form.
 
@@ -79,7 +79,7 @@ Fix: Use the exec form: `["/app", "arg"]`.
 
 ## runtime-healthcheck
 
-**health check without a shell** (weight 50, basis: judgment, since 0.1.0)
+**health check without a shell** (weight 50, basis: judgment, auto-fix: none, since 0.1.0)
 
 A HEALTHCHECK in a minimal image calls a shell, curl or wget.
 
@@ -103,7 +103,7 @@ Fix: Call the app's own health command in exec form.
 
 ## runtime-install
 
-**no install at runtime** (weight 50, basis: judgment, since 0.1.0)
+**no install at runtime** (weight 50, basis: judgment, auto-fix: none, since 0.1.0)
 
 The last stage installs packages.
 
@@ -128,7 +128,7 @@ Fix: Install in a build stage and COPY the result.
 
 ## runtime-add-url
 
-**no ADD from a URL** (weight 60, basis: [source](https://docs.docker.com/build/building/best-practices/#add-or-copy), since 0.1.0)
+**no ADD from a URL** (weight 60, basis: [source](https://docs.docker.com/build/building/best-practices/#add-or-copy), auto-fix: none, since 0.1.0)
 
 The last stage adds a file from a URL.
 
@@ -152,7 +152,7 @@ Fix: Fetch and verify it in a build stage.
 
 ## build-cache-mount
 
-**cache mount for dependency builds** (weight 40, basis: [source](https://docs.docker.com/build/cache/optimize/#use-cache-mounts), since 0.1.0)
+**cache mount for dependency builds** (weight 40, basis: [source](https://docs.docker.com/build/cache/optimize/#use-cache-mounts), auto-fix: none, since 0.1.0)
 
 cargo build, fetch or chef cook, uv sync, pnpm install or fetch, or npm ci runs without that tool's cache mount.
 
@@ -178,7 +178,7 @@ Fix: Add `--mount=type=cache,target=<the tool's cache dir>` to the RUN.
 
 ## build-cargo-target-locked
 
-**locked cargo target cache** (weight 60, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), since 0.1.0)
+**locked cargo target cache** (weight 60, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), auto-fix: safe, since 0.1.0)
 
 A cache mount of a cargo target dir has no sharing=locked.
 
@@ -204,7 +204,7 @@ Fix: Add `sharing=locked` to the target dir mount.
 
 ## build-cargo-target-id
 
-**named cargo target cache** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), since 0.1.0)
+**named cargo target cache** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), auto-fix: unsafe, since 0.1.0)
 
 A cache mount of a cargo target dir has no id.
 
@@ -230,7 +230,7 @@ Fix: Add `id=<project>-target` to the target dir mount.
 
 ## build-base-pin
 
-**pinned base** (weight 60, basis: [source](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions), since 0.1.0)
+**pinned base** (weight 60, basis: [source](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions), auto-fix: none, since 0.1.0)
 
 An external base image has no tag with a digest.
 
@@ -254,7 +254,7 @@ Fix: Write `name:tag@sha256:<digest>`.
 
 ## build-apt-docker-clean
 
-**apt cache that stays** (weight 40, basis: judgment, since 0.1.0)
+**apt cache that stays** (weight 40, basis: judgment, auto-fix: none, since 0.1.0)
 
 A RUN mounts a cache on /var/cache/apt while the image's docker-clean setting is in place.
 
@@ -281,7 +281,7 @@ Fix: First run `rm -f /etc/apt/apt.conf.d/docker-clean`.
 
 ## skip-no-reason
 
-**a skip needs a reason** (weight 50, basis: judgment, since 0.1.0)
+**a skip needs a reason** (weight 50, basis: judgment, auto-fix: none, since 0.1.0)
 
 A skip in a comment, in the config or on the command line gives no reason.
 
@@ -305,7 +305,7 @@ Fix: Add the reason after the rule id.
 
 ## skip-unused
 
-**a skip that matches nothing** (weight 40, basis: judgment, since 0.1.0)
+**a skip that matches nothing** (weight 40, basis: judgment, auto-fix: none, since 0.1.0)
 
 A skip no longer matches any finding.
 

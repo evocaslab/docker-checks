@@ -1,11 +1,13 @@
 //! What one run found, from the own rules and the external tools alike, after the policy.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use docker_checks_core::policy::{Located, Policy, Problem, Skip, Usage};
 use docker_checks_core::{Scan, entry, scan};
 
 use crate::external::{self, Tool, Tools};
+use crate::fix;
 
 /// The weight of another tool's finding that fails the run, and of its advice.
 const EXTERNAL_WEIGHT: u8 = 50;
@@ -104,21 +106,38 @@ impl Run {
     }
 }
 
-fn read(path: &Path, policy: &Policy) -> Result<Scan, String> {
+/// The scan of a file and its text.
+fn read(path: &Path, policy: &Policy) -> Result<(Scan, String), String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let also_minimal = policy.option("runtime-base", "also-minimal");
-    scan(&text, also_minimal).map_err(|e| e.to_string())
+    let found = scan(&text, also_minimal).map_err(|e| e.to_string())?;
+    Ok((found, text))
 }
 
-fn check_file(path: &Path, tools: Tools, policy: &Policy, usage: &mut Usage) -> FileResult {
-    let (found, unread) = match read(path, policy) {
-        Ok(found) => (found, None),
-        Err(error) => (Scan::default(), Some(error)),
+fn check_file(
+    path: &Path,
+    tools: Tools,
+    policy: &Policy,
+    usage: &mut Usage,
+    subject: Option<&str>,
+) -> FileResult {
+    let (found, text, unread) = match read(path, policy) {
+        Ok((found, text)) => (found, text, None),
+        Err(error) => (Scan::default(), String::new(), Some(error)),
     };
+    let project = fix::project(path, subject);
     let mut items: Vec<Item> = found
         .findings
-        .into_iter()
-        .map(|f| Item::own(f.rule.id(), Some(f.line), f.detail))
+        .iter()
+        .map(|f| {
+            let suggestion = found.suggestion(f, &text, &project);
+            let mut item = Item::own(f.rule.id(), Some(f.line), f.detail.clone());
+            if let (Some(help), Some(line)) = (item.help.as_mut(), suggestion) {
+                // Writing into a `String` cannot fail.
+                let _ = write!(help, " Changes behaviour, so not applied: `{line}`");
+            }
+            item
+        })
         .collect();
     let mut external = Vec::new();
     if path.is_file() {
@@ -175,11 +194,17 @@ fn about(source: PathBuf, problems: Vec<Problem>) -> Option<FileResult> {
     })
 }
 
-pub fn run(files: &[PathBuf], tools: Tools, policy: Policy, config: Option<PathBuf>) -> Run {
+pub fn run(
+    files: &[PathBuf],
+    tools: Tools,
+    policy: Policy,
+    config: Option<PathBuf>,
+    subject: Option<&str>,
+) -> Run {
     let mut usage = Usage::default();
     let mut results: Vec<FileResult> = files
         .iter()
-        .map(|file| check_file(file, tools, &policy, &mut usage))
+        .map(|file| check_file(file, tools, &policy, &mut usage, subject))
         .collect();
     let (of_config, of_options) = policy.problems(&usage);
     let source = config.clone().unwrap_or_else(|| PathBuf::from("config"));

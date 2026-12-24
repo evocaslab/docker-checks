@@ -2,6 +2,7 @@
 
 mod external;
 mod findings;
+mod fix;
 mod render;
 mod settings;
 
@@ -67,6 +68,19 @@ struct Check {
     /// Skip a rule for this run; the reason is required.
     #[arg(long, value_name = "ID:REASON")]
     skip: Vec<String>,
+    #[command(flatten)]
+    without: Without,
+    /// Write the safe fixes into the files, then check them.
+    #[arg(long, conflicts_with = "diff")]
+    fix: bool,
+    /// Print the safe fixes as a diff and write nothing; the report goes to standard error.
+    #[arg(long, conflicts_with_all = ["json", "format"])]
+    diff: bool,
+}
+
+/// The external tools to leave out.
+#[derive(clap::Args)]
+struct Without {
     /// Do not run `docker buildx build --check`.
     #[arg(long)]
     no_buildx: bool,
@@ -89,11 +103,33 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
         files.push(PathBuf::from("Dockerfile"));
     }
     let tools = external::Tools {
-        buildx: !args.no_buildx,
-        hadolint: !args.no_hadolint,
+        buildx: !args.without.no_buildx,
+        hadolint: !args.without.no_hadolint,
     };
     let (policy, config) = settings::policy(args.config, &args.skip)?;
-    let run = findings::run(&files, tools, policy, config);
+    let mut patch = String::new();
+    let mut unwritten = false;
+    if args.fix || args.diff {
+        for path in &files {
+            let Some(change) = fix::of(path, &policy) else {
+                continue;
+            };
+            if args.diff {
+                patch.push_str(&change.diff(path));
+                continue;
+            }
+            let name = path.display();
+            let said = match change.write(path) {
+                Ok(()) => format!("{name}: fixed {} finding(s)", change.count),
+                Err(error) => {
+                    unwritten = true;
+                    format!("{name}: not fixed, cannot write: {error}")
+                }
+            };
+            writeln!(std::io::stderr(), "{said}")?;
+        }
+    }
+    let run = findings::run(&files, tools, policy, config, args.subject.as_deref());
     let format = if args.json { Format::Json } else { args.format };
     let text = match format {
         Format::Text => render::text(&run),
@@ -107,7 +143,12 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
             render::json(&run, &subject)?
         }
     };
-    Ok((text, run.exit_code()))
+    if args.diff {
+        std::io::stderr().write_all(text.as_bytes())?;
+        return Ok((patch, run.exit_code()));
+    }
+    let code = if unwritten { 2 } else { run.exit_code() };
+    Ok((text, code))
 }
 
 fn run(cli: Cli) -> anyhow::Result<u8> {
