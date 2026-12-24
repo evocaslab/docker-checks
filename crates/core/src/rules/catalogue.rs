@@ -2,6 +2,8 @@
 
 use std::fmt::Write;
 
+use serde_json::{Value, json};
+
 use super::Rule;
 use crate::policy::{Autofix, Basis, Entry, SKIP_NO_REASON, SKIP_UNUSED};
 
@@ -269,6 +271,37 @@ impl Rule {
         let [first, ..] = &CATALOGUE;
         CATALOGUE.get(self as usize).unwrap_or(first)
     }
+}
+
+/// The catalogue as one `rules-export/1` document (`docs/rules-export-1.schema.json`) of the tool `tool` at `version`.
+#[must_use]
+pub fn export(tool: &str, version: &str) -> String {
+    let rules: Vec<Value> = CATALOGUE
+        .iter()
+        .map(|entry| {
+            let (kind, detail) = match entry.basis {
+                Basis::Sourced(link) => ("sourced", Some(link)),
+                Basis::Measured(what) => ("measured", Some(what)),
+                Basis::Judgment => ("judgment", None),
+            };
+            json!({
+                "id": entry.id,
+                "name": entry.name,
+                "what": entry.what,
+                "why": entry.why,
+                "bad": entry.bad,
+                "good": entry.good,
+                "fix": entry.fix,
+                "autofix": entry.autofix.name(),
+                "basis": { "kind": kind, "detail": detail },
+                "since": entry.since,
+                "options": entry.options,
+            })
+        })
+        .collect();
+    let document =
+        json!({ "schema": "rules-export/1", "tool": tool, "version": version, "rules": rules });
+    format!("{document:#}\n")
 }
 
 /// The catalogue as a Markdown page.

@@ -10,7 +10,7 @@ use crate::parse::{ParseError, parse};
 use crate::policy::{Comment, Located, Policy, Usage};
 use std::collections::BTreeSet;
 
-pub use catalogue::{CATALOGUE, entry, markdown};
+pub use catalogue::{CATALOGUE, entry, export, markdown};
 pub use fix::Edit;
 
 /// One rule.

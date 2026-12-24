@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rules-export/1",
+  "description": "What a checker's rules are, for a rules page or another tool. Run state (on, off, skipped) is not here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tool", "version", "rules"],
+  "properties": {
+    "schema": { "const": "rules-export/1" },
+    "tool": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "minLength": 1 },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "what", "why", "bad", "good", "fix", "autofix", "basis", "since", "options"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Stable, never reused." },
+        "name": { "type": "string", "minLength": 1 },
+        "what": { "type": "string", "minLength": 1 },
+        "why": { "type": "string", "minLength": 1 },
+        "bad": { "type": "string", "description": "An example that raises the rule." },
+        "good": { "type": "string", "description": "An example that does not." },
+        "fix": { "type": "string", "minLength": 1, "description": "What a person should change." },
+        "autofix": {
+          "enum": ["safe", "unsafe", "none"],
+          "description": "safe: the result behaves the same and --fix may write it; unsafe: only shown."
+        },
+        "basis": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "detail"],
+          "properties": {
+            "kind": { "enum": ["sourced", "measured", "judgment"] },
+            "detail": {
+              "type": ["string", "null"],
+              "description": "The link for sourced, what was measured for measured, null for judgment."
+            }
+          }
+        },
+        "since": { "type": "string", "description": "The first version with the rule." },
+        "options": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

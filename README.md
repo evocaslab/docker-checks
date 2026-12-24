@@ -65,7 +65,8 @@ one is named in the output and the exit code is not 0. `--no-buildx` and `--no-h
 
 Every rule is on by default. Why each exists, an example that raises it and one that does not, its weight and what
 it rests on: [docs/rules.md](docs/rules.md), or `docker-checks explain <id>`. `docker-checks rules` lists them with
-their state.
+their state, and `docker-checks rules --json` prints the whole catalogue as one `rules-export/1` document
+([schema](docs/rules-export-1.schema.json)) for a rules page or another tool.
 
 Two more rules watch the skips: `skip-no-reason` and `skip-unused` (a skip that matches nothing any more).
 
