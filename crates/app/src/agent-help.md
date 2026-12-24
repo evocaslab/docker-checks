@@ -2,7 +2,7 @@
 
     docker-checks check [FILES]... [--json] [--subject NAME] [--no-buildx] [--no-hadolint]
                         [--config FILE] [--skip ID:REASON]... [--fix | --diff]
-    docker-checks rules [--config FILE]
+    docker-checks rules [--config FILE | --markdown | --json]
     docker-checks explain ID
     docker-checks agent-help
 
@@ -15,6 +15,8 @@ them and checks the result. Unsafe fixes are only named in a finding's help text
 id), `checker`, `outcome` (`pass`, `fail`, `warn`, `info` for a rule that is off or a tool left out, `unknown` or
 `error` when not checked), `weight`, `confidence`, `evidence` (line, detail and fix), `part` (the file) and
 `suppression` on a skipped finding.
+
+`rules --json` prints the whole catalogue as one `rules-export/1` document (`docs/rules-export-1.schema.json`).
 
 Skip a finding only with a real reason: `# docker-checks: ignore=<rule-id> added=YYYY-MM-DD <reason>` above the
 instruction. A skip without a reason, or one that matches nothing, is itself a finding.
