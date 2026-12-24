@@ -61,7 +61,8 @@ pub fn text(run: &Run) -> String {
                 "{path}{}: {}{level} {}{}",
                 at(item.line),
                 item.rule,
-                item.detail,
+                // hadolint's parse errors span lines; one finding stays one line.
+                item.detail.lines().collect::<Vec<_>>().join(" "),
                 fix_suffix(item)
             );
         }

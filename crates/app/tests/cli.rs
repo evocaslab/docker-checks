@@ -87,6 +87,19 @@ fn external_findings_share_the_format() {
 }
 
 #[test]
+fn a_message_of_several_lines_prints_as_one() {
+    // hadolint reports a parse error this way.
+    // `printf '%s'`, as `echo` in `sh` would turn the JSON escape into a raw newline.
+    let hadolint = r#"printf '%s' '[{"code":"DL1000","level":"error","line":1,"message":"unexpected F\nexpecting FROM"}]'; exit 1"#;
+    let (code, out) = check(GOOD, &[("hadolint", hadolint)], &["--no-buildx"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("Dockerfile:1: hadolint/DL1000 unexpected F expecting FROM\n"),
+        "{out}"
+    );
+}
+
+#[test]
 fn a_failing_tool_never_passes() {
     let broken = "echo 'daemon is down' >&2; exit 1";
     let silent = "echo '[]'; exit 3";
