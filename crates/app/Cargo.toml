@@ -17,10 +17,10 @@ clap.workspace = true
 docker_checks_core = { workspace = true }
 ommascore-core.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

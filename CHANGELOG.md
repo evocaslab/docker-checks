@@ -10,3 +10,5 @@
   that skipped it.
 - `check --fix` writes the safe fixes and `check --diff` prints them; every rule says whether its fix is safe,
   unsafe or none.
+- Continuation lines are joined as Docker joins them, mount option keys are read in any case, and a byte order
+  mark no longer hides the findings of a file.

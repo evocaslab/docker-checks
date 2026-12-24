@@ -78,13 +78,16 @@ and a skipped finding or a rule that is off is never fixed.
 | Rule | Fix |
 | --- | --- |
 | `build-cargo-target-locked` | safe: adds `sharing=locked`; an explicit `sharing=` is left for you to change |
-| `build-cargo-target-id` | safe: adds `id=<project>-target`; the first build after it starts with an empty cache |
+| `build-cargo-target-id` | unsafe: `id=<project>-target` is proposed, never written (it can merge caches) |
 | `runtime-shell-form` | unsafe: the exec form of a plain command is shown, never written (signals and `PID 1` change) |
 
-`<project>` is `--subject`, else the name of the directory that holds the Dockerfile. With several target
-directories the path is part of the id. No id is written when another instruction mounts the same cache without
-being a cargo build, or in an `ONBUILD`, since that mount would stop seeing the files. A mount with quotes is left
-alone. Another Dockerfile that reads this cache by its path needs the same id.
+`<project>` is `--subject`, else the name of the directory that holds the Dockerfile. No id is proposed when the
+target holds a variable, the id is already used, the file has several cargo target dirs, another step mounts the
+same cache, or an `ONBUILD` mounts one. A mount with quotes, or one that spans or touches a line continuation, is
+left alone.
+
+A file is written whole (a new file beside it, then renamed over it) with its mode kept; a symlink stays and its
+target is replaced. A read-only or unwritable file is reported and the run exits 2.
 
 ## Skip or change a rule
 

@@ -110,7 +110,7 @@ goal: fix what can be fixed without changing behaviour
 why: so that the mechanical findings cost no editing and no surprise
 status: built
 accept:
-  - gwt: "Given a cargo target cache without sharing or id, when I run `docker-checks check --fix`, then both are added, the rest of the file is unchanged and a second run changes nothing."
+  - gwt: "Given a cargo target cache without sharing or id, when I run `docker-checks check --fix`, then sharing is added, an id is only proposed, the rest of the file is unchanged and a second run changes nothing."
     test: fix_writes_the_safe_fixes_once_and_checks_the_result
   - gwt: "Given the same file, when I run `docker-checks check --diff`, then the patch is printed and nothing is written."
     test: diff_prints_the_safe_fixes_and_writes_nothing

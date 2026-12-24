@@ -1,6 +1,6 @@
 //! Rules of the build: cache mounts and pinned bases, in every stage.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -31,6 +31,8 @@ struct Mount {
     sharing_at: Option<usize>,
     /// Where to add an id, and the text before it.
     id_at: Option<(usize, &'static str)>,
+    /// The target as written holds a variable.
+    variable: bool,
 }
 
 /// A tool whose dependency builds need a cache.
@@ -225,38 +227,46 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
         .iter()
         .filter_map(|flag| Some((*flag, flag.strip_prefix("--mount=")?)))
         .filter_map(|(flag, spec)| {
-            // The byte after the flag, where more options go; a quoted value is left alone.
-            let after = |at: usize| instruction.source_at(at.checked_sub(1)?).map(|p| p + 1);
             let start = flag
                 .as_ptr()
                 .addr()
                 .checked_sub(instruction.rest.as_ptr().addr())?;
-            let end = (!flag.contains(['"', '\'']))
-                .then(|| after(start + flag.len()))
+            // Where the flag sits, to add options to it; a quoted value is left alone.
+            let span = (!flag.contains(['"', '\'']))
+                .then(|| instruction.span(start, flag.len()))
                 .flatten();
-            let empty_id = flag
+            // Docker reads option keys in any case.
+            let lower = flag.to_ascii_lowercase();
+            let empty_id = lower
                 .find(",id=,")
                 .map(|at| at + 4)
-                .or_else(|| flag.ends_with(",id=").then_some(flag.len()));
-            let options: HashMap<&str, &str> = spec
+                .or_else(|| lower.ends_with(",id=").then_some(flag.len()));
+            let options: HashMap<String, &str> = spec
                 .split(',')
                 .filter_map(|part| part.split_once('='))
-                .map(|(key, value)| (key, value.trim_matches(['"', '\''])))
+                .map(|(key, value)| (key.to_ascii_lowercase(), value.trim_matches(['"', '\''])))
                 .collect();
+            let is = |key: &str, want: &str| {
+                options
+                    .get(key)
+                    .is_some_and(|v| v.eq_ignore_ascii_case(want))
+            };
             let target = ["target", "dst", "destination"]
                 .iter()
-                .find_map(|key| options.get(key))?;
-            (options.get("type") == Some(&"cache")).then(|| Mount {
+                .find_map(|key| options.get(*key))?;
+            is("type", "cache").then(|| Mount {
                 id: expand(options.get("id").copied().unwrap_or_default(), vars),
                 target: expand(target, vars).trim_end_matches('/').to_owned(),
-                locked: options.get("sharing") == Some(&"locked"),
-                sharing_at: end.filter(|_| !options.contains_key("sharing")),
-                id_at: match empty_id {
-                    Some(at) => after(start + at).map(|p| (p, "")),
-                    None => end
-                        .filter(|_| !options.contains_key("id"))
-                        .map(|p| (p, ",id=")),
-                },
+                locked: is("sharing", "locked"),
+                sharing_at: span
+                    .as_ref()
+                    .filter(|_| !options.contains_key("sharing"))
+                    .map(|span| span.end),
+                id_at: span.as_ref().and_then(|span| match empty_id {
+                    Some(at) => Some((span.start + at, "")),
+                    None => (!options.contains_key("id")).then_some((span.end, ",id=")),
+                }),
+                variable: target.contains('$'),
             })
         })
         .collect()
@@ -266,7 +276,7 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
 fn check_run(
     instruction: &Instruction,
     stage: &mut Stage,
-    unnamed: &mut Unnamed,
+    caches: &mut Caches,
 ) -> Vec<(Rule, String, Option<Edit>)> {
     let mut vars = stage.vars.clone();
     let commands = run_commands(instruction);
@@ -274,7 +284,9 @@ fn check_run(
     let mounts = cache_mounts(instruction, &vars);
     for mount in &mounts {
         if mount.id.is_empty() || mount.id == mount.target {
-            *unnamed.entry(mount.target.clone()).or_default() += 1;
+            *caches.unnamed.entry(mount.target.clone()).or_default() += 1;
+        } else {
+            caches.ids.insert(mount.id.clone());
         }
     }
     let dirs = |tool: Tool| -> Vec<String> {
@@ -333,13 +345,13 @@ fn check_run(
                 found.push((
                     Rule::TargetId,
                     format!("cargo target cache {} without an id", mount.target),
-                    mount.id_at.map(|(at, prefix)| Edit {
-                        at: at..at,
-                        change: Change::CacheId {
-                            prefix,
-                            target: mount.target.clone(),
-                        },
-                    }),
+                    mount
+                        .id_at
+                        .filter(|_| !mount.variable)
+                        .map(|(at, prefix)| Edit {
+                            at: at..at,
+                            change: Change::CacheId(prefix),
+                        }),
                 ));
             }
         }
@@ -398,10 +410,49 @@ fn is_pinned(image: &str) -> bool {
         })
 }
 
-/// How many cache mounts of each target have no name of their own.
-pub(super) type Unnamed = BTreeMap<String, usize>;
+/// The cache mounts of a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct Caches {
+    /// The ids in use.
+    pub ids: BTreeSet<String>,
+    /// How many mounts of each target have no name of their own.
+    unnamed: BTreeMap<String, usize>,
+    /// An `ONBUILD` mounts a cache.
+    onbuild: bool,
+}
 
-pub(super) fn check(file: &Dockerfile, unnamed: &mut Unnamed) -> Vec<Candidate> {
+/// Drop each proposed id that would not keep the caches as they are used now: an `ONBUILD` cache, several target
+/// dirs without a name, or a mount of the same target that would keep the old cache.
+fn keep_honest(caches: &Caches, found: &mut [Candidate]) {
+    let target = |detail: &str| {
+        detail
+            .strip_prefix("cargo target cache ")
+            .and_then(|d| d.strip_suffix(" without an id"))
+            .map(str::to_owned)
+    };
+    let mut targets: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, rule, detail, _) in found.iter() {
+        if *rule == Rule::TargetId
+            && let Some(target) = target(detail)
+        {
+            *targets.entry(target).or_default() += 1;
+        }
+    }
+    let honest = !caches.onbuild
+        && targets.len() == 1
+        && targets
+            .iter()
+            .all(|(target, count)| caches.unnamed.get(target) == Some(count));
+    if !honest {
+        for (_, rule, _, edit) in found {
+            if *rule == Rule::TargetId {
+                *edit = None;
+            }
+        }
+    }
+}
+
+pub(super) fn check(file: &Dockerfile, caches: &mut Caches) -> Vec<Candidate> {
     let mut global = Vars::new();
     let mut named: HashMap<String, usize> = HashMap::new();
     let mut stages: Vec<Stage> = Vec::new();
@@ -442,7 +493,7 @@ pub(super) fn check(file: &Dockerfile, unnamed: &mut Unnamed) -> Vec<Candidate> 
             }
             "RUN" => {
                 if let Some(stage) = stages.last_mut() {
-                    let broken = check_run(instruction, stage, unnamed);
+                    let broken = check_run(instruction, stage, caches);
                     found.extend(
                         broken
                             .into_iter()
@@ -451,9 +502,12 @@ pub(super) fn check(file: &Dockerfile, unnamed: &mut Unnamed) -> Vec<Candidate> 
                 }
             }
             // A later build may mount the same cache; its id cannot be changed from here.
-            "ONBUILD" if instruction.rest.contains("type=cache") => unnamed.clear(),
+            "ONBUILD" => {
+                caches.onbuild |= instruction.rest.to_ascii_lowercase().contains("type=cache");
+            }
             _ => {}
         }
     }
+    keep_honest(caches, &mut found);
     found
 }

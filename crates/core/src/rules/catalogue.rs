@@ -182,7 +182,7 @@ pub static CATALOGUE: [Entry; 13] = [
             app!()
         ),
         fix: "Add `id=<project>-target` to the target dir mount.",
-        autofix: Autofix::Safe,
+        autofix: Autofix::Unsafe,
         weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
         since: SINCE,

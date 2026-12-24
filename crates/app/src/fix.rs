@@ -1,6 +1,7 @@
 //! `check --fix` and `--diff`: the safe fixes of one file.
 
 use std::fmt::Write as _;
+use std::io::{self, Write as _};
 use std::path::Path;
 
 use docker_checks_core::policy::{Policy, Usage};
@@ -19,7 +20,7 @@ pub struct Change {
 
 /// The safe fixes for the findings of `path` that the policy keeps. `None` when there is nothing to change,
 /// or the file cannot be read; the check reports that.
-pub fn of(path: &Path, policy: &Policy, subject: Option<&str>) -> Option<Change> {
+pub fn of(path: &Path, policy: &Policy) -> Option<Change> {
     let old = std::fs::read_to_string(path).ok()?;
     let found = scan(&old, policy.option("runtime-base", "also-minimal")).ok()?;
     let judged = policy.judge(
@@ -29,12 +30,12 @@ pub fn of(path: &Path, policy: &Policy, subject: Option<&str>) -> Option<Change>
         |_| true,
         &mut Usage::default(),
     );
-    let (new, count) = found.fixed(&old, &judged.kept, &project(path, subject));
+    let (new, count) = found.fixed(&old, &judged.kept);
     (count > 0).then_some(Change { old, new, count })
 }
 
 /// The name of the project in new cache ids: the subject, else the directory of the file.
-fn project(path: &Path, subject: Option<&str>) -> String {
+pub fn project(path: &Path, subject: Option<&str>) -> String {
     let directory = || {
         let full = std::fs::canonicalize(path).ok()?;
         Some(full.parent()?.file_name()?.to_string_lossy().into_owned())
@@ -46,6 +47,26 @@ fn project(path: &Path, subject: Option<&str>) -> String {
 }
 
 impl Change {
+    /// Replace the file in one step: a new file beside it, synced, then renamed over it. The mode stays, and a
+    /// symlink keeps pointing at the file that is replaced.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        let real = std::fs::canonicalize(path)?;
+        let permissions = std::fs::metadata(&real)?.permissions();
+        if permissions.readonly() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the file is read-only",
+            ));
+        }
+        let folder = real.parent().unwrap_or_else(|| Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        file.write_all(self.new.as_bytes())?;
+        file.as_file().set_permissions(permissions)?;
+        file.as_file().sync_all()?;
+        file.persist(&real).map_err(|e| e.error)?;
+        Ok(())
+    }
+
     /// A unified diff. A fix changes lines and never adds or removes one.
     pub fn diff(&self, path: &Path) -> String {
         let old: Vec<&str> = self.old.split_inclusive('\n').collect();

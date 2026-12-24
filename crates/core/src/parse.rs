@@ -5,7 +5,7 @@
 //! `RUN cat <<EOF > file`), and `dockerfile-parser` 0.9.0 has no heredocs.
 
 use std::iter::Zip;
-use std::ops::RangeFrom;
+use std::ops::{Range, RangeFrom};
 use std::str::Lines;
 
 use crate::shell;
@@ -41,7 +41,7 @@ pub struct Instruction {
     pub end_line: usize,
     /// The keyword in upper case.
     pub keyword: String,
-    /// Everything after the keyword, continuation lines joined with a space.
+    /// Everything after the keyword, continuation lines joined as Docker joins them: with nothing between.
     pub rest: String,
     /// The heredoc bodies, in order.
     pub heredocs: Vec<Heredoc>,
@@ -57,17 +57,25 @@ struct Segment {
     at: usize,
     source: usize,
     len: usize,
+    /// The piece comes after an escape character.
+    follows: bool,
+    /// The piece ends at an escape character.
+    continued: bool,
 }
 
 impl Instruction {
-    /// The position in the source of the byte at `at` of `rest`; `None` for a joining space.
+    /// Where the `len` bytes at `at` of `rest` are in the source. `None` when they span or touch a continuation,
+    /// so that no edit depends on how lines are joined.
     #[must_use]
-    pub fn source_at(&self, at: usize) -> Option<usize> {
+    pub fn span(&self, at: usize, len: usize) -> Option<Range<usize>> {
         let at = at + self.rest_start;
-        self.segments
+        let end = at + len;
+        let s = self
+            .segments
             .iter()
-            .find(|s| (s.at..s.at + s.len).contains(&at))
-            .map(|s| s.source + (at - s.at))
+            .find(|s| s.at <= at && end <= s.at + s.len)?;
+        let touches = (s.follows && at == s.at) || (s.continued && end == s.at + s.len);
+        (!touches).then(|| s.source + (at - s.at)..s.source + (end - s.at))
     }
 
     /// The leading `--flag` words and the text after them.
@@ -133,37 +141,40 @@ fn join_continuations(
     escape: char,
     rest: &mut Numbered<'_>,
 ) -> Logical {
-    let mut part = first.trim();
-    let mut joined: Vec<&str> = Vec::new();
+    let mut part = first.trim_start();
+    let mut pieces: Vec<&str> = Vec::new();
     let mut end_line = line;
-    while let Some(stripped) = part.strip_suffix(escape) {
-        joined.push(stripped.trim());
+    while let Some(stripped) = part.trim_end().strip_suffix(escape) {
+        pieces.push(stripped);
         // Docker drops comment lines and empty lines inside a continuation.
         let Some((next, number)) = rest.find(|(l, _)| !is_skipped(l)) else {
             part = "";
             break;
         };
-        part = next.trim();
+        part = next;
         end_line = number;
     }
-    joined.push(part);
-    let whole = joined.join(" ");
+    pieces.push(part);
+    let whole = pieces.concat();
     let lead = whole.len() - whole.trim_start().len();
     let mut segments = Vec::new();
     let mut at = 0;
-    for piece in joined {
+    let last = pieces.len() - 1;
+    for (number, piece) in pieces.into_iter().enumerate() {
+        let skip = lead.saturating_sub(at).min(piece.len());
         // An empty piece may not be a slice of the source.
         if let Some(offset) = piece.as_ptr().addr().checked_sub(source.as_ptr().addr())
-            && !piece.is_empty()
-            && at >= lead
+            && piece.len() > skip
         {
             segments.push(Segment {
-                at: at - lead,
-                source: offset,
-                len: piece.len(),
+                at: at + skip - lead,
+                source: offset + skip,
+                len: piece.len() - skip,
+                follows: number > 0,
+                continued: number < last,
             });
         }
-        at += piece.len() + 1;
+        at += piece.len();
     }
     Logical {
         text: whole.trim().to_owned(),
@@ -241,9 +252,11 @@ fn read_heredocs(
 ///
 /// [`ParseError`] for a heredoc without its terminator.
 pub fn parse(text: &str) -> Result<Dockerfile, ParseError> {
-    let escape = escape_char(text);
+    // Docker ignores a byte order mark. `text` stays the base of every source position.
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let escape = escape_char(body);
     let mut instructions = Vec::new();
-    let mut lines = text.lines().zip(1..);
+    let mut lines = body.lines().zip(1..);
     while let Some((raw, line)) = lines.next() {
         if is_skipped(raw) {
             continue;
@@ -271,7 +284,7 @@ pub fn parse(text: &str) -> Result<Dockerfile, ParseError> {
         });
     }
     Ok(Dockerfile {
-        lines: text.lines().map(str::to_owned).collect(),
+        lines: body.lines().map(str::to_owned).collect(),
         instructions,
     })
 }
@@ -295,7 +308,7 @@ mod tests {
         assert_eq!(
             got,
             [
-                (2, "RUN".to_owned(), "a && b".to_owned()),
+                (2, "RUN".to_owned(), "a &&   b".to_owned()),
                 (6, "USER".to_owned(), "1".to_owned())
             ]
         );
@@ -304,7 +317,19 @@ mod tests {
     #[test]
     fn follows_the_escape_directive() {
         let got = kinds("# escape=`\nRUN a `\n b\n");
-        assert_eq!(got, [(2, "RUN".to_owned(), "a b".to_owned())]);
+        assert_eq!(got, [(2, "RUN".to_owned(), "a  b".to_owned())]);
+    }
+
+    #[test]
+    fn a_continuation_adds_nothing_and_no_span_touches_it() {
+        let file = parse("\u{feff}RUN a,\\\nb c\n").unwrap();
+        let run = &file.instructions[0];
+        assert_eq!(run.rest, "a,b c");
+        assert_eq!(run.span(0, 1), Some(7..8));
+        assert_eq!(
+            (run.span(0, 2), run.span(0, 3), run.span(2, 1)),
+            (None, None, None)
+        );
     }
 
     #[test]

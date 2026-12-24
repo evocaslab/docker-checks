@@ -10,7 +10,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use anyhow::Context as _;
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// `X.Y.Z (commit[-dirty])`.
@@ -109,26 +108,28 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
     };
     let (policy, config) = settings::policy(args.config, &args.skip)?;
     let mut patch = String::new();
+    let mut unwritten = false;
     if args.fix || args.diff {
         for path in &files {
-            let Some(change) = fix::of(path, &policy, args.subject.as_deref()) else {
+            let Some(change) = fix::of(path, &policy) else {
                 continue;
             };
             if args.diff {
                 patch.push_str(&change.diff(path));
-            } else {
-                std::fs::write(path, &change.new)
-                    .with_context(|| format!("cannot write {}", path.display()))?;
-                writeln!(
-                    std::io::stderr(),
-                    "{}: fixed {} finding(s)",
-                    path.display(),
-                    change.count
-                )?;
+                continue;
             }
+            let name = path.display();
+            let said = match change.write(path) {
+                Ok(()) => format!("{name}: fixed {} finding(s)", change.count),
+                Err(error) => {
+                    unwritten = true;
+                    format!("{name}: not fixed, cannot write: {error}")
+                }
+            };
+            writeln!(std::io::stderr(), "{said}")?;
         }
     }
-    let run = findings::run(&files, tools, policy, config);
+    let run = findings::run(&files, tools, policy, config, args.subject.as_deref());
     let format = if args.json { Format::Json } else { args.format };
     let text = match format {
         Format::Text => render::text(&run),
@@ -146,7 +147,8 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
         std::io::stderr().write_all(text.as_bytes())?;
         return Ok((patch, run.exit_code()));
     }
-    Ok((text, run.exit_code()))
+    let code = if unwritten { 2 } else { run.exit_code() };
+    Ok((text, code))
 }
 
 fn run(cli: Cli) -> anyhow::Result<u8> {

@@ -204,7 +204,7 @@ Fix: Add `sharing=locked` to the target dir mount.
 
 ## build-cargo-target-id
 
-**named cargo target cache** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), auto-fix: safe, since 0.1.0)
+**named cargo target cache** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), auto-fix: unsafe, since 0.1.0)
 
 A cache mount of a cargo target dir has no id.
 

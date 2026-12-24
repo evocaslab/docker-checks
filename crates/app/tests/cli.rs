@@ -261,9 +261,7 @@ fn diff_prints_the_safe_fixes_and_writes_nothing() {
         "{out}"
     );
     assert!(
-        out.contains(
-            "+RUN --mount=type=cache,target=/app/target,sharing=locked,id=demo-target \\\r\n"
-        ),
+        out.contains("+RUN --mount=type=cache,target=/app/target,sharing=locked \\\r\n"),
         "{out}"
     );
     assert!(
@@ -276,14 +274,15 @@ fn diff_prints_the_safe_fixes_and_writes_nothing() {
 #[test]
 fn fix_writes_the_safe_fixes_once_and_checks_the_result() {
     let (code, out, err, after) = check_and_read(CACHE, &["--fix"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert!(err.contains("Dockerfile: fixed 2 finding(s)"), "{err}");
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(out.contains("id=demo-target \\`"), "{out}");
+    assert!(err.contains("Dockerfile: fixed 1 finding(s)"), "{err}");
     assert_eq!(
         after,
-        CACHE.replace("/app/target", "/app/target,sharing=locked,id=demo-target")
+        CACHE.replace("/app/target", "/app/target,sharing=locked")
     );
     let (code, _, err, again) = check_and_read(&after, &["--fix"]);
-    assert_eq!((code, again), (0, after), "{err}");
+    assert_eq!((code, again), (1, after), "{err}");
     assert!(!err.contains("fixed"), "{err}");
 }
 
@@ -302,4 +301,44 @@ fn fix_leaves_skipped_and_unsafe_findings() {
     ];
     let (code, out, _, after) = check_and_read(CACHE, &skip);
     assert_eq!((code, after.as_str()), (0, CACHE), "{out}");
+}
+
+#[test]
+fn a_file_is_replaced_whole_and_an_unwritable_one_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    let mode = |name: &str, mode: u32| {
+        fs::set_permissions(path(name), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for name in ["real", "locked"] {
+        fs::write(path(name), CACHE).unwrap();
+    }
+    mode("real", 0o640);
+    mode("locked", 0o440);
+    std::os::unix::fs::symlink("real", path("link")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("check")
+        .args(ALONE)
+        .args(["--fix", "locked", "link"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(output.stdout).unwrap();
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{out}{err}");
+    assert!(err.contains("locked: not fixed, cannot write: "), "{err}");
+    assert!(err.contains("link: fixed 1 finding(s)"), "{err}");
+    assert!(out.contains("locked:3: build-cargo-target-locked"), "{out}");
+    assert_eq!(fs::read_to_string(path("locked")).unwrap(), CACHE);
+    assert!(
+        fs::read_to_string(path("real"))
+            .unwrap()
+            .contains("sharing=locked")
+    );
+    assert!(fs::symlink_metadata(path("link")).unwrap().is_symlink());
+    assert_eq!(
+        fs::metadata(path("real")).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }

@@ -14,7 +14,7 @@ fn fix(text: &str) -> (String, usize) {
         |_| true,
         &mut Usage::default(),
     );
-    found.fixed(text, &judged.kept, "My App")
+    found.fixed(text, &judged.kept)
 }
 
 const HEAD: &str = "FROM a\n";
@@ -31,7 +31,7 @@ fn suggestions(text: &str) -> Vec<String> {
     found
         .findings
         .iter()
-        .filter_map(|finding| finding.suggestion(text))
+        .filter_map(|finding| found.suggestion(finding, text, "My App"))
         .collect()
 }
 
@@ -61,52 +61,111 @@ fn every_fix_the_catalogue_promises_exists_and_leaves_good_examples_alone() {
 
 const MOUNT: &str = "--mount=type=cache,target=/src/target";
 
+/// The suggested ids for `text` written after a `FROM` line.
+fn ids(text: &str) -> Vec<String> {
+    suggestions(&format!("{HEAD}{text}"))
+}
+
 #[test]
-fn a_cargo_target_mount_gets_sharing_and_an_id() {
+fn a_cargo_target_mount_gets_sharing_and_only_a_suggested_id() {
+    let text = format!("RUN {MOUNT} cargo build\n");
     assert_eq!(
-        safe(&format!("RUN {MOUNT} cargo build\n")),
-        format!("RUN {MOUNT},sharing=locked,id=my-app-target cargo build\n")
+        safe(&text),
+        format!("RUN {MOUNT},sharing=locked cargo build\n")
+    );
+    assert_eq!(
+        ids(&text),
+        [format!("RUN {MOUNT},id=my-app-target cargo build")]
     );
 }
 
 #[test]
 fn comments_continuations_heredocs_and_line_ends_stay() {
     let text = format!(
-        "# escape=`\r\n# why\r\nRUN {MOUNT} `\r\n    # inside\r\n    --network=none <<EOF\r\ncargo build\r\nEOF\r\nUSER 1"
+        "\u{feff}# escape=`\r\nFROM a\r\nRUN {MOUNT} `\r\n    # inside\r\n    --network=none <<EOF\r\ncargo build\r\nEOF\r\nUSER 1"
     );
-    let text = text.replace("# why\r\n", "# why\r\nFROM a\r\n");
-    let want = text.replace(MOUNT, &format!("{MOUNT},sharing=locked,id=my-app-target"));
+    let want = text.replace(MOUNT, &format!("{MOUNT},sharing=locked"));
     assert_eq!(fix(&text).0, want);
 }
 
 #[test]
-fn an_empty_id_is_filled_and_a_chosen_sharing_is_kept() {
-    let text = format!("RUN {MOUNT},id=,sharing=shared cargo build\n");
-    assert_eq!(safe(&text), text.replace("id=,", "id=my-app-target,"));
+fn a_mount_that_touches_a_continuation_is_not_edited() {
+    for mount in [
+        format!("{MOUNT},\\\nid=foo"),
+        format!("{MOUNT}\\\n "),
+        format!("\\\n{MOUNT}"),
+    ] {
+        let text = format!("RUN {mount} cargo build\n");
+        assert_eq!(safe(&text), text, "{mount:?}");
+    }
 }
 
 #[test]
-fn two_target_dirs_get_two_ids() {
-    let text = format!(
-        "RUN {MOUNT},sharing=locked cargo build\nRUN --mount=type=cache,target=/b/target,sharing=locked cargo build\n"
+fn a_quoted_mount_is_not_edited() {
+    let text = "RUN --mount=type=cache,target=\"/src/target\" cargo build\n";
+    assert_eq!(safe(text), text);
+    assert_eq!(ids(text), Vec::<String>::new());
+}
+
+#[test]
+fn option_keys_are_read_in_any_case() {
+    let text = "RUN --mount=Type=cache,Target=/src/target,Sharing=private,ID=x cargo build\n";
+    assert_eq!(safe(text), text);
+    assert_eq!(ids(text), Vec::<String>::new());
+    let locked = "RUN --mount=type=cache,target=/src/target,Sharing=Locked,Id=x cargo build\n";
+    assert!(
+        broken(&format!("{HEAD}{locked}"))
+            .unwrap()
+            .iter()
+            .all(|id| !id.contains("target"))
     );
-    let out = safe(&text);
-    assert!(out.contains("id=my-app-src-target-target "), "{out}");
-    assert!(out.contains("id=my-app-b-target-target "), "{out}");
 }
 
 #[test]
-fn a_cache_that_another_run_reads_by_its_path_is_not_renamed() {
-    let text =
-        format!("RUN {MOUNT},sharing=locked cargo build\nRUN {MOUNT} cp /src/target/app /app\n");
+fn an_empty_id_is_filled_in_the_suggestion_only() {
+    let text = format!("RUN {MOUNT},id=,sharing=shared cargo build\n");
     assert_eq!(safe(&text), text);
+    assert_eq!(
+        ids(&text),
+        [format!(
+            "RUN {MOUNT},id=my-app-target,sharing=shared cargo build"
+        )]
+    );
 }
 
 #[test]
-fn all_mounts_of_one_cache_get_the_same_id() {
+fn a_byte_order_mark_hides_nothing() {
+    let text = format!("\u{feff}FROM a\nRUN {MOUNT} cargo build\n");
+    assert!(
+        broken(&text)
+            .unwrap()
+            .contains(&"build-cargo-target-locked")
+    );
+    assert!(fix(&text).0.starts_with('\u{feff}'));
+}
+
+#[test]
+fn no_id_is_proposed_when_it_could_change_which_cache_is_used() {
     let run = format!("RUN {MOUNT},sharing=locked cargo build\n");
-    let out = safe(&run.repeat(2));
-    assert_eq!(out.matches("id=my-app-target").count(), 2, "{out}");
+    let other = "RUN --mount=type=cache,target=/b/target,sharing=locked cargo build\n";
+    for text in [
+        // Two target dirs.
+        format!("{run}{other}"),
+        // Another step reads the cache by its path.
+        format!("{run}RUN {MOUNT} cp /src/target/app /app\n"),
+        // A later build may mount it, whether the ONBUILD comes first or last.
+        format!("ONBUILD RUN {MOUNT} true\n{run}"),
+        format!("{run}ONBUILD RUN {MOUNT} true\n"),
+        // The id is taken.
+        format!("{run}RUN --mount=type=cache,target=/x,id=my-app-target true\n"),
+        format!("ARG P=my-app\n{run}RUN --mount=type=cache,target=/x,id=${{P}}-target true\n"),
+        // The target holds a variable.
+        "ARG TARGETARCH\nRUN --mount=type=cache,target=/src/$TARGETARCH/target cargo build\n"
+            .to_owned(),
+    ] {
+        assert!(ids(&text).is_empty(), "{text}");
+    }
+    assert_eq!(ids(&run.repeat(2)).len(), 2);
 }
 
 #[test]

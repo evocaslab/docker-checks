@@ -8,6 +8,7 @@ mod runtime;
 
 use crate::parse::{ParseError, parse};
 use crate::policy::{Comment, Located, Policy, Usage};
+use std::collections::BTreeSet;
 
 pub use catalogue::{CATALOGUE, entry, markdown};
 pub use fix::Edit;
@@ -104,8 +105,8 @@ pub struct Scan {
     pub findings: Vec<Finding>,
     /// The comments that skip rules.
     pub comments: Vec<Comment>,
-    /// Cache mounts without a name, by target.
-    unnamed: build::Unnamed,
+    /// The cache ids in use.
+    ids: BTreeSet<String>,
 }
 
 /// A candidate finding: the instruction's index, the rule, the detail and the fix.
@@ -119,8 +120,8 @@ type Candidate = (usize, Rule, String, Option<Edit>);
 pub fn scan(text: &str, also_minimal: &[String]) -> Result<Scan, ParseError> {
     let file = parse(text)?;
     let mut candidates = runtime::check(&file, also_minimal);
-    let mut unnamed = build::Unnamed::new();
-    candidates.extend(build::check(&file, &mut unnamed));
+    let mut caches = build::Caches::default();
+    candidates.extend(build::check(&file, &mut caches));
     candidates.sort_by_key(|(index, rule, ..)| (*index, *rule));
     let findings = candidates
         .into_iter()
@@ -137,7 +138,7 @@ pub fn scan(text: &str, also_minimal: &[String]) -> Result<Scan, ParseError> {
     Ok(Scan {
         findings,
         comments: comments::skips(&file),
-        unnamed,
+        ids: caches.ids,
     })
 }
 
