@@ -5,7 +5,7 @@
   <img alt="docker-checks logo" src="brand/generated/wordmark.svg" height="56">
 </picture>
 
-**Dockerfile rules, docker build --check and hadolint in one report.**
+**One report: Dockerfile rules, BuildKit checks and hadolint.**
 
 `docker-checks` reads Dockerfiles and reports what would make the image larger, slower to build or less safe. It adds
 two kinds of rules of its own (the runtime stage, and build caching and pinning) to the findings of

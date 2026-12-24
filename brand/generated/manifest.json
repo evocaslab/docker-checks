@@ -9,13 +9,13 @@
     },
     {
       "path": "generated/banner-dark.svg",
-      "bytes": 27250,
-      "sha256": "5a3fe9819347eaa11dd3faa66d82b2126d26b21aa3aa6a224898fdda3f57852a"
+      "bytes": 25686,
+      "sha256": "02f4b71019ff9d227d58860ff93a149e9168965040f29a67f63873d1fd0e8a9f"
     },
     {
       "path": "generated/banner.svg",
-      "bytes": 27250,
-      "sha256": "5993c82271632a6fcd81a0a9a38a4431fee690f04bd0a1b069d6cf3d58c853b9"
+      "bytes": 25686,
+      "sha256": "a3da7fec59e428901b0731f205d3a7f340f140a105261a0363d4097f76bdb97d"
     },
     {
       "path": "generated/favicon.svg",
@@ -35,7 +35,7 @@
     {
       "path": "generated/readme-header.md",
       "bytes": 183,
-      "sha256": "e303f1003e978e9a15eabd0aff935d80a17c4269b65c7bf4c36c0a9efed2f8ad"
+      "sha256": "a2efa42ba0d28bd64fbce3dc4db99d43d7f6b40db70e1a0c5476c16578125874"
     },
     {
       "path": "generated/small-mark-dark.svg",

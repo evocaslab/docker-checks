@@ -9,7 +9,7 @@ default_language: en
 name:
   en: docker-checks
 tagline:
-  en: Dockerfile rules, docker build --check and hadolint in one report.
+  en: "One report: Dockerfile rules, BuildKit checks and hadolint."
 mission:
   en: One command says what is wrong with a Dockerfile, whichever checker found it.
 vision:
