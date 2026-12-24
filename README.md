@@ -1,5 +1,10 @@
 # docker-checks
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/generated/wordmark-dark.svg">
+  <img alt="docker-checks logo" src="brand/generated/wordmark.svg" height="56">
+</picture>
+
 **Dockerfile rules, docker build --check and hadolint in one report.**
 
 `docker-checks` reads Dockerfiles and reports what would make the image larger, slower to build or less safe. It adds
