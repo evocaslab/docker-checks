@@ -140,53 +140,6 @@ fn rules_and_explain_read_the_catalogue() {
     assert_eq!(run(GOOD, &[], &["explain", "no-such"]).0, 2);
 }
 
-/// The export holds what its published schema says: the same keys, and only the values it allows.
-#[test]
-fn rules_export_matches_its_schema() {
-    let schema: serde_json::Value =
-        serde_json::from_str(include_str!("../../../docs/rules-export-1.schema.json")).unwrap();
-    let (code, out) = run(GOOD, &[], &["rules", "--json"]);
-    assert_eq!(code, 0, "{out}");
-    let export: serde_json::Value = serde_json::from_str(&out).unwrap();
-    let keys = |value: &serde_json::Value| -> Vec<String> {
-        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
-        keys.sort();
-        keys
-    };
-    let listed = |value: &serde_json::Value| -> Vec<String> {
-        let mut names: Vec<String> = serde_json::from_value(value.clone()).unwrap();
-        names.sort();
-        names
-    };
-    assert_eq!(keys(&export), listed(&schema["required"]));
-    assert_eq!(export["schema"], schema["properties"]["schema"]["const"]);
-    assert_eq!(export["tool"], "docker-checks");
-    let rule = &schema["$defs"]["rule"];
-    let basis = &rule["properties"]["basis"]["properties"];
-    let allows = |values: &serde_json::Value, got: &serde_json::Value| {
-        values.as_array().unwrap().contains(got)
-    };
-    for item in export["rules"].as_array().unwrap() {
-        assert_eq!(keys(item), listed(&rule["required"]), "{item}");
-        assert!(
-            allows(&rule["properties"]["autofix"]["enum"], &item["autofix"]),
-            "{item}"
-        );
-        assert!(
-            allows(&basis["kind"]["enum"], &item["basis"]["kind"]),
-            "{item}"
-        );
-        let judgment = item["basis"]["kind"] == "judgment";
-        assert_eq!(item["basis"]["detail"].is_null(), judgment, "{item}");
-    }
-    let ids = export["rules"].as_array().unwrap();
-    assert!(
-        ids.iter().any(|item| item["id"] == "build-base-pin"),
-        "{out}"
-    );
-    assert_eq!(run(GOOD, &[], &["rules", "--json", "--markdown"]).0, 2);
-}
-
 #[test]
 fn a_skip_is_counted_and_carried_as_a_suppression() {
     let text =

@@ -12,5 +12,4 @@
   unsafe or none.
 - Continuation lines are joined as Docker joins them, mount option keys are read in any case, and a byte order
   mark no longer hides the findings of a file.
-- `rules --json` exports the catalogue as `rules-export/1` ([schema](docs/rules-export-1.schema.json)).
 - A logo, a favicon for the docs page and colour tokens, built from `brand/brand.yaml`.
