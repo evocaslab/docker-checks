@@ -112,7 +112,7 @@ fn json_is_one_valid_check_result_per_line() {
     let outcome = |check: &str| records.iter().find(|r| r.check == check).unwrap().outcome;
     assert_eq!(outcome("build-base-pin"), Outcome::Fail);
     assert_eq!(outcome("build-cache-mount"), Outcome::Pass);
-    assert_eq!(outcome("hadolint"), Outcome::Unknown);
+    assert_eq!(outcome("hadolint"), Outcome::Error);
     assert_eq!(outcome("buildkit"), Outcome::Info);
 }
 
