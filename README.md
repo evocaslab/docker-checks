@@ -9,7 +9,7 @@ built.
 
 Status: alpha. The name may still change, and nothing is published or released yet. Why this tool: [WHY.md](WHY.md).
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). What people use it for: [docs/user-stories.md](docs/user-stories.md).
-Name and look: [docs/brand.md](docs/brand.md).
+Name and look: [docs/brand.md](docs/brand.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -27,7 +27,7 @@ one is named in the output and the exit code is not 0. `--no-buildx` and `--no-h
 | 1 | findings |
 | 2 | a file could not be read, or a wanted tool is missing or failed |
 
-`--format json` prints one `check-result/1` record per line, the format of
+`--json` prints one `check-result/1` record per line, the format of
 [OmmaScore](https://github.com/evocaslab/ommascore).
 
 ## Rules

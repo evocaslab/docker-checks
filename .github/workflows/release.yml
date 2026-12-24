@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   gate:
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
 
   release:
     needs: gate

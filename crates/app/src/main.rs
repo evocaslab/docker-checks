@@ -28,6 +28,9 @@ enum Command {
         /// Output format; `json` is one `check-result/1` record per line.
         #[arg(long, value_enum, default_value_t = Format::Text)]
         format: Format,
+        /// The same as `--format json`.
+        #[arg(long, conflicts_with = "format")]
+        json: bool,
         /// The subject of the JSON records; the current directory's name by default.
         #[arg(long)]
         subject: Option<String>,
@@ -38,6 +41,8 @@ enum Command {
         #[arg(long)]
         no_hadolint: bool,
     },
+    /// Print the commands, exit codes and JSON record for a coding agent.
+    AgentHelp,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -46,14 +51,22 @@ enum Format {
     Json,
 }
 
+const AGENT_HELP: &str = include_str!("agent-help.md");
+
 fn run(cli: Cli) -> anyhow::Result<u8> {
     let Command::Check {
         mut files,
         format,
+        json,
         subject,
         no_buildx,
         no_hadolint,
-    } = cli.command;
+    } = cli.command
+    else {
+        std::io::stdout().write_all(AGENT_HELP.as_bytes())?;
+        return Ok(0);
+    };
+    let format = if json { Format::Json } else { format };
     if files.is_empty() {
         files.push(PathBuf::from("Dockerfile"));
     }

@@ -92,7 +92,7 @@ fn a_failing_tool_never_passes() {
 
 #[test]
 fn json_is_one_valid_check_result_per_line() {
-    let args = ["--format", "json", "--subject", "demo", "--no-buildx"];
+    let args = ["--json", "--subject", "demo", "--no-buildx"];
     let (code, out) = check(BAD, &[], &args);
     assert_eq!(code, 1, "{out}");
     let records: Vec<CheckResult> = out
