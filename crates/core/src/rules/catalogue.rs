@@ -1,0 +1,275 @@
+//! The one source of what each rule is: the command line, the records and `docs/rules.md` read it from here.
+
+use std::fmt::Write;
+
+use super::Rule;
+use crate::policy::{Basis, Entry, SKIP_NO_REASON, SKIP_UNUSED};
+
+const SINCE: &str = "0.1.0";
+
+macro_rules! best {
+    ($anchor:literal) => {
+        Basis::Sourced(concat!(
+            "https://docs.docker.com/build/building/best-practices/#",
+            $anchor
+        ))
+    };
+}
+
+/// A digest that only fills the examples.
+macro_rules! digest {
+    () => {
+        "@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    };
+}
+/// A runtime stage that breaks nothing.
+macro_rules! app {
+    () => {
+        concat!(
+            "FROM gcr.io/distroless/cc-debian13:nonroot",
+            digest!(),
+            "\n"
+        )
+    };
+}
+/// A build stage that breaks nothing.
+macro_rules! build {
+    () => {
+        concat!("FROM debian:trixie-slim", digest!(), " AS build\n")
+    };
+}
+
+/// Every entry: the Dockerfile rules in report order, then the rules about skips.
+pub static CATALOGUE: [Entry; 12] = [
+    Entry {
+        id: "runtime-base",
+        name: "minimal runtime base",
+        what: "The last stage starts from an image other than scratch, distroless, Chainguard or a hardened image.",
+        why: "A full distribution ships a shell and a package manager the app never needs.",
+        bad: concat!("FROM debian:trixie-slim", digest!(), "\nUSER 10001\n"),
+        good: concat!(app!(), "ENTRYPOINT [\"/app\"]\n"),
+        fix: "Use distroless, scratch or Wolfi, or say why not: `# runtime-base: <reason>` above FROM.",
+        weight: 50,
+        basis: best!("choose-the-right-base-image"),
+        since: SINCE,
+        options: &["also-minimal"],
+    },
+    Entry {
+        id: "runtime-root",
+        name: "no root at runtime",
+        what: "The last stage runs as root: no USER, or USER root or 0.",
+        why: "A process that escapes a root container is root.",
+        bad: "FROM scratch\nENTRYPOINT [\"/app\"]\n",
+        good: "FROM scratch\nUSER 10001:10001\nENTRYPOINT [\"/app\"]\n",
+        fix: "Add `USER <uid>` or use a `:nonroot` tag.",
+        weight: 70,
+        basis: best!("user"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "runtime-shell-form",
+        name: "exec form",
+        what: "ENTRYPOINT or CMD of the last stage is in shell form.",
+        why: "Minimal images have no shell, and in shell form signals do not reach the app.",
+        bad: concat!(app!(), "ENTRYPOINT /app\n"),
+        good: concat!(app!(), "ENTRYPOINT [\"/app\"]\n"),
+        fix: "Use the exec form: `[\"/app\", \"arg\"]`.",
+        weight: 40,
+        basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#shell-and-exec-form"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "runtime-healthcheck",
+        name: "health check without a shell",
+        what: "A HEALTHCHECK in a minimal image calls a shell, curl or wget.",
+        why: "Minimal images have none of them, so the check always fails.",
+        bad: concat!(app!(), "HEALTHCHECK CMD curl -f http://127.0.0.1/\n"),
+        good: concat!(app!(), "HEALTHCHECK CMD [\"/app\", \"health\"]\n"),
+        fix: "Call the app's own health command in exec form.",
+        weight: 50,
+        basis: Basis::Judgment,
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "runtime-install",
+        name: "no install at runtime",
+        what: "The last stage installs packages.",
+        why: "Packages and their manager stay in the image as attack surface.",
+        bad: concat!(app!(), "RUN apt-get install -y git\n"),
+        good: concat!(build!(), "RUN apt-get install -y git\n", app!()),
+        fix: "Install in a build stage and COPY the result.",
+        weight: 50,
+        basis: Basis::Judgment,
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "runtime-add-url",
+        name: "no ADD from a URL",
+        what: "The last stage adds a file from a URL.",
+        why: "The download is not verified in the file and lands in the runtime image as it comes.",
+        bad: concat!(app!(), "ADD https://example.com/tool /tool\n"),
+        good: concat!(app!(), "COPY tool /tool\n"),
+        fix: "Fetch and verify it in a build stage.",
+        weight: 60,
+        basis: best!("add-or-copy"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "build-cache-mount",
+        name: "cache mount for dependency builds",
+        what: "cargo build, fetch or chef cook, uv sync, pnpm install or fetch, or npm ci runs without that tool's \
+               cache mount.",
+        why: "Every change of a lockfile downloads and compiles everything again.",
+        bad: concat!(build!(), "RUN cargo build --release\n", app!()),
+        good: concat!(
+            build!(),
+            "RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release\n",
+            app!()
+        ),
+        fix: "Add `--mount=type=cache,target=<the tool's cache dir>` to the RUN.",
+        weight: 40,
+        basis: Basis::Sourced("https://docs.docker.com/build/cache/optimize/#use-cache-mounts"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "build-cargo-target-locked",
+        name: "locked cargo target cache",
+        what: "A cache mount of a cargo target dir has no sharing=locked.",
+        why: "Two builds writing one target dir at the same time corrupt it.",
+        bad: concat!(
+            build!(),
+            "RUN --mount=type=cache,target=/src/target cargo build\n",
+            app!()
+        ),
+        good: concat!(
+            build!(),
+            "RUN --mount=type=cache,target=/src/target,sharing=locked cargo build\n",
+            app!()
+        ),
+        fix: "Add `sharing=locked` to the target dir mount.",
+        weight: 60,
+        basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "build-base-pin",
+        name: "pinned base",
+        what: "An external base image has no tag with a digest.",
+        why: "A moving tag changes the build without a change in the repository.",
+        bad: concat!("FROM debian:trixie-slim AS build\n", app!()),
+        good: concat!(build!(), app!()),
+        fix: "Write `name:tag@sha256:<digest>`.",
+        weight: 60,
+        basis: best!("pin-base-image-versions"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "build-apt-docker-clean",
+        name: "apt cache that stays",
+        what: "A RUN mounts a cache on /var/cache/apt while the image's docker-clean setting is in place.",
+        why: "docker-clean deletes the downloaded packages, so the cache stays empty.",
+        bad: concat!(
+            build!(),
+            "RUN --mount=type=cache,target=/var/cache/apt apt-get install -y git\n",
+            app!()
+        ),
+        good: concat!(
+            build!(),
+            "RUN rm -f /etc/apt/apt.conf.d/docker-clean\n",
+            "RUN --mount=type=cache,target=/var/cache/apt apt-get install -y git\n",
+            app!()
+        ),
+        fix: "First run `rm -f /etc/apt/apt.conf.d/docker-clean`.",
+        weight: 40,
+        basis: Basis::Judgment,
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: SKIP_NO_REASON,
+        name: "a skip needs a reason",
+        what: "A skip in a comment, in the config or on the command line gives no reason.",
+        why: "An exception nobody can explain cannot be reviewed.",
+        bad: "# docker-checks: ignore=runtime-root\nFROM scratch\n",
+        good: "# docker-checks: ignore=runtime-root binds a privileged port\nFROM scratch\n",
+        fix: "Add the reason after the rule id.",
+        weight: 50,
+        basis: Basis::Judgment,
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: SKIP_UNUSED,
+        name: "a skip that matches nothing",
+        what: "A skip no longer matches any finding.",
+        why: "A stale exception hides the next real finding at that place.",
+        bad: "# docker-checks: ignore=runtime-root binds a privileged port\nFROM scratch\nUSER 10001\n",
+        good: "FROM scratch\nUSER 10001\n",
+        fix: "Remove the skip.",
+        weight: 40,
+        basis: Basis::Judgment,
+        since: SINCE,
+        options: &[],
+    },
+];
+
+/// The entry of a rule id.
+#[must_use]
+pub fn entry(id: &str) -> Option<&'static Entry> {
+    CATALOGUE.iter().find(|entry| entry.id == id)
+}
+
+impl Rule {
+    /// The catalogue entry.
+    #[must_use]
+    pub fn entry(self) -> &'static Entry {
+        // The variants and the first entries share one order, which a test holds.
+        let [first, ..] = &CATALOGUE;
+        CATALOGUE.get(self as usize).unwrap_or(first)
+    }
+}
+
+/// The catalogue as a Markdown page.
+#[must_use]
+pub fn markdown() -> String {
+    let mut out = String::from(
+        "# Rules\n\nGenerated by `docker-checks rules --markdown`; do not edit.\n\nEvery rule is on by default. See \
+         the [README](../README.md#skip-or-change-a-rule) for how to skip or change one.\n",
+    );
+    for entry in &CATALOGUE {
+        let basis = match entry.basis {
+            Basis::Sourced(link) => format!("[source]({link})"),
+            Basis::Measured(what) => format!("measured: {what}"),
+            Basis::Judgment => "judgment".to_owned(),
+        };
+        let options = if entry.options.is_empty() {
+            String::new()
+        } else {
+            format!(", options: `{}`", entry.options.join("`, `"))
+        };
+        // Writing into a `String` cannot fail.
+        let _ = write!(
+            out,
+            "\n## {}\n\n**{}** (weight {}, basis: {basis}, since {}{options})\n\n{}\n\n{}\n\nRaises it:\n\n\
+             ```dockerfile\n{}```\n\nDoes not:\n\n```dockerfile\n{}```\n\nFix: {}\n",
+            entry.id,
+            entry.name,
+            entry.weight,
+            entry.since,
+            entry.what,
+            entry.why,
+            entry.bad,
+            entry.good,
+            entry.fix
+        );
+    }
+    out
+}

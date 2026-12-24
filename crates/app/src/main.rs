@@ -3,14 +3,13 @@
 mod external;
 mod findings;
 mod render;
+mod settings;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-
-use crate::findings::{Run, check_file};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -22,27 +21,50 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Check Dockerfiles. Exit 0: clean; 1: findings; 2: a file or a tool could not be read or run.
-    Check {
-        /// The Dockerfiles; `./Dockerfile` when none is named.
-        files: Vec<PathBuf>,
-        /// Output format; `json` is one `check-result/1` record per line.
-        #[arg(long, value_enum, default_value_t = Format::Text)]
-        format: Format,
-        /// The same as `--format json`.
-        #[arg(long, conflicts_with = "format")]
-        json: bool,
-        /// The subject of the JSON records; the current directory's name by default.
+    Check(Check),
+    /// List the rules and whether each is on.
+    Rules {
+        /// The config file; `./docker-checks.toml` when it exists.
         #[arg(long)]
-        subject: Option<String>,
-        /// Do not run `docker buildx build --check`.
+        config: Option<PathBuf>,
+        /// Print the rules page in Markdown.
         #[arg(long)]
-        no_buildx: bool,
-        /// Do not run hadolint.
-        #[arg(long)]
-        no_hadolint: bool,
+        markdown: bool,
+    },
+    /// Print what one rule is: why, examples, fix, weight and basis.
+    Explain {
+        /// The rule id.
+        id: String,
     },
     /// Print the commands, exit codes and JSON record for a coding agent.
     AgentHelp,
+}
+
+#[derive(clap::Args)]
+struct Check {
+    /// The Dockerfiles; `./Dockerfile` when none is named.
+    files: Vec<PathBuf>,
+    /// Output format; `json` is one `check-result/1` record per line.
+    #[arg(long, value_enum, default_value_t = Format::Text)]
+    format: Format,
+    /// The same as `--format json`.
+    #[arg(long, conflicts_with = "format")]
+    json: bool,
+    /// The subject of the JSON records; the current directory's name by default.
+    #[arg(long)]
+    subject: Option<String>,
+    /// The config file; `./docker-checks.toml` when it exists.
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// Skip a rule for this run; the reason is required.
+    #[arg(long, value_name = "ID:REASON")]
+    skip: Vec<String>,
+    /// Do not run `docker buildx build --check`.
+    #[arg(long)]
+    no_buildx: bool,
+    /// Do not run hadolint.
+    #[arg(long)]
+    no_hadolint: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -53,35 +75,22 @@ enum Format {
 
 const AGENT_HELP: &str = include_str!("agent-help.md");
 
-fn run(cli: Cli) -> anyhow::Result<u8> {
-    let Command::Check {
-        mut files,
-        format,
-        json,
-        subject,
-        no_buildx,
-        no_hadolint,
-    } = cli.command
-    else {
-        std::io::stdout().write_all(AGENT_HELP.as_bytes())?;
-        return Ok(0);
-    };
-    let format = if json { Format::Json } else { format };
+fn check(args: Check) -> anyhow::Result<(String, u8)> {
+    let mut files = args.files;
     if files.is_empty() {
         files.push(PathBuf::from("Dockerfile"));
     }
     let tools = external::Tools {
-        buildx: !no_buildx,
-        hadolint: !no_hadolint,
+        buildx: !args.no_buildx,
+        hadolint: !args.no_hadolint,
     };
-    let run = Run {
-        files: files.iter().map(|file| check_file(file, tools)).collect(),
-        tools,
-    };
+    let (policy, config) = settings::policy(args.config, &args.skip)?;
+    let run = findings::run(&files, tools, policy, config);
+    let format = if args.json { Format::Json } else { args.format };
     let text = match format {
         Format::Text => render::text(&run),
         Format::Json => {
-            let subject = match subject {
+            let subject = match args.subject {
                 Some(subject) => subject,
                 None => std::env::current_dir()?
                     .file_name()
@@ -90,8 +99,19 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
             render::json(&run, &subject)?
         }
     };
+    Ok((text, run.exit_code()))
+}
+
+fn run(cli: Cli) -> anyhow::Result<u8> {
+    let (text, code) = match cli.command {
+        Command::Check(args) => check(args)?,
+        Command::Rules { markdown: true, .. } => (docker_checks_core::markdown(), 0),
+        Command::Rules { config, .. } => (settings::list(config)?, 0),
+        Command::Explain { id } => (settings::explain(&id)?, 0),
+        Command::AgentHelp => (AGENT_HELP.to_owned(), 0),
+    };
     std::io::stdout().write_all(text.as_bytes())?;
-    Ok(run.exit_code())
+    Ok(code)
 }
 
 fn main() -> ExitCode {

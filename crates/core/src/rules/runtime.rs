@@ -76,7 +76,7 @@ fn instruction_problem(instruction: &Instruction, minimal: bool) -> Option<(Rule
     }
 }
 
-pub(super) fn check(file: &Dockerfile) -> Vec<Candidate> {
+pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate> {
     let Some(from_index) = file.instructions.iter().rposition(|i| i.keyword == "FROM") else {
         return Vec::new();
     };
@@ -92,7 +92,10 @@ pub(super) fn check(file: &Dockerfile) -> Vec<Candidate> {
         .split_whitespace()
         .find(|word| !word.starts_with("--"))
         .unwrap_or_default();
-    let minimal = matches(&MINIMAL, image);
+    let minimal = matches(&MINIMAL, image)
+        || also_minimal
+            .iter()
+            .any(|prefix| image.starts_with(prefix.as_str()));
     let mut found = Vec::new();
     if !minimal {
         found.push((

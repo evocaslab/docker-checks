@@ -11,6 +11,7 @@ The code map is in [ARCHITECTURE.md](../ARCHITECTURE.md); the commands are in th
 | US-2 | read every checker's findings in one report | developer | built |
 | US-3 | accept a finding and say why | developer | built |
 | US-4 | get records a score can be computed from | CI job | built |
+| US-5 | read why a rule exists and change it for one repository | developer | built |
 
 ## US-1: stop a bad Dockerfile from landing
 
@@ -56,10 +57,10 @@ goal: accept a finding and say why
 why: so that an exception stays visible next to the line
 status: built
 accept:
-  - gwt: "Given an ignore comment with a reason above an instruction, when I check the file, then the finding is listed as ignored with that reason."
-    test: an_ignored_finding_keeps_its_reason
+  - gwt: "Given an ignore comment with a reason above an instruction, when I check the file, then the finding is listed as skipped with that reason."
+    test: a_skip_is_counted_and_carried_as_a_suppression
   - gwt: "Given an ignore comment without a reason, when I check the file, then the finding stays."
-    test: an_ignore_comment_without_a_reason_does_not_count
+    test: a_skip_without_a_reason_is_a_finding_and_skips_nothing
 proof:
   cmd: docker-checks check
 ```
@@ -78,4 +79,22 @@ accept:
     test: json_is_one_valid_check_result_per_line
 proof:
   cmd: docker-checks check --json
+```
+
+## US-5: read why a rule exists and change it for one repository
+
+```yaml
+schema: 1
+id: US-5
+actor: developer
+goal: read why a rule exists and change it for one repository
+why: so that the strict default can be bent openly
+status: built
+accept:
+  - gwt: "Given a rule id, when I run `docker-checks explain <id>`, then I see why, both examples, the fix, weight and basis."
+    test: rules_and_explain_read_the_catalogue
+  - gwt: "Given a config that turns a rule off with a reason, when I check a file, then the rule is listed as off, never as a pass."
+    test: a_config_turns_a_rule_off_aloud_and_refuses_unknown_ids
+proof:
+  cmd: docker-checks rules
 ```

@@ -6,7 +6,14 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-use crate::findings::{External, Item};
+use crate::findings::Item;
+
+/// What a tool gave for one file.
+pub enum Answer {
+    Ran(Vec<Item>),
+    Missing,
+    Failed(String),
+}
 
 /// An external checker.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,11 +90,11 @@ fn command(tool: Tool, path: &Path) -> Command {
     }
 }
 
-pub fn run(tool: Tool, path: &Path) -> External {
+pub fn run(tool: Tool, path: &Path) -> Answer {
     let output = match command(tool, path).output() {
         Ok(output) => output,
-        Err(error) if error.kind() == ErrorKind::NotFound => return External::Missing,
-        Err(error) => return External::Failed(error.to_string()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Answer::Missing,
+        Err(error) => return Answer::Failed(error.to_string()),
     };
     let items = serde_json::from_slice::<Value>(&output.stdout)
         .ok()
@@ -97,8 +104,8 @@ pub fn run(tool: Tool, path: &Path) -> External {
         });
     match items {
         // A non-zero exit without a finding is a failure, never a clean result.
-        Some(items) if output.status.success() || !items.is_empty() => External::Ran(items),
-        _ => External::Failed(last_error_line(&output)),
+        Some(items) if output.status.success() || !items.is_empty() => Answer::Ran(items),
+        _ => Answer::Failed(last_error_line(&output)),
     }
 }
 

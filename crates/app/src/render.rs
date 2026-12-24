@@ -2,23 +2,17 @@
 
 use std::fmt::Write;
 
-use docker_checks_core::Rule;
-use ommascore_core::record::{CheckResult, Outcome, Part, PartKind};
+use docker_checks_core::policy::{Origin, SKIP_NO_REASON, SKIP_UNUSED, Skip};
+use docker_checks_core::{Rule, entry};
+use ommascore_core::is_calendar_date;
+use ommascore_core::record::{CheckResult, Outcome, Part, PartKind, Suppression};
 
 use crate::external::Tool;
-use crate::findings::{External, FileResult, Item, Run};
+use crate::findings::{FileResult, Item, Run, Status};
 
-/// The weight of a rule that fails the run, and of advice.
-const WEIGHT: u8 = 50;
-const ADVICE_WEIGHT: u8 = 20;
 const CHECKER: &str = concat!("docker-checks ", env!("CARGO_PKG_VERSION"));
-
-/// `; fix: …`, or nothing.
-fn fix_suffix(item: &Item) -> String {
-    item.help
-        .as_ref()
-        .map_or_else(String::new, |help| format!("; fix: {help}"))
-}
+/// The weight of a record about a tool as a whole.
+const TOOL_WEIGHT: u8 = 50;
 
 /// `writeln!` into a `String`, which cannot fail.
 macro_rules! say {
@@ -27,52 +21,64 @@ macro_rules! say {
     };
 }
 
+/// `; fix: …`, or nothing.
+fn fix_suffix(item: &Item) -> String {
+    item.help
+        .as_ref()
+        .map_or_else(String::new, |help| format!("; fix: {help}"))
+}
+
+fn at(line: Option<usize>) -> String {
+    line.map_or_else(String::new, |line| format!(":{line}"))
+}
+
 pub fn text(run: &Run) -> String {
     let mut out = String::new();
-    let (mut findings, mut ignored, mut unchecked) = (0_usize, 0_usize, 0_usize);
+    let (mut findings, mut skipped, mut unchecked) = (0_usize, 0_usize, 0_usize);
+    let mut checked = 0_usize;
     for file in &run.files {
         let path = file.path.display();
-        match &file.own {
-            Ok(own) => {
-                for skip in &own.ignored {
-                    ignored += 1;
-                    say!(
-                        out,
-                        "{path}:{}: {} ignored: {}",
-                        skip.line,
-                        skip.rule.id(),
-                        skip.reason
-                    );
-                }
-            }
-            Err(error) => {
-                unchecked += 1;
-                say!(out, "{path}: not checked: {error}");
-            }
+        checked += usize::from(file.dockerfile);
+        if let Some(error) = &file.unread {
+            unchecked += 1;
+            say!(out, "{path}: not checked: {error}");
         }
-        for item in file.items() {
+        for (item, skip) in &file.skipped {
+            skipped += 1;
+            say!(
+                out,
+                "{path}{}: {} skipped: {}",
+                at(item.line),
+                item.rule,
+                skip.reason
+            );
+        }
+        for item in &file.items {
             findings += usize::from(item.error);
-            let line = item
-                .line
-                .map_or_else(String::new, |line| format!(":{line}"));
             let level = if item.error { "" } else { " (advice)" };
             say!(
                 out,
-                "{path}{line}: {}{level} {}{}",
+                "{path}{}: {}{level} {}{}",
+                at(item.line),
                 item.rule,
                 item.detail,
                 fix_suffix(item)
             );
         }
-        for (tool, result) in &file.external {
-            let why = match result {
-                External::Ran(_) => continue,
-                External::Missing => "not installed".to_owned(),
-                External::Failed(error) => format!("failed: {error}"),
+        for (tool, status) in &file.external {
+            let why = match status {
+                Status::Ran => continue,
+                Status::Missing => "not installed".to_owned(),
+                Status::Failed(error) => format!("failed: {error}"),
             };
             unchecked += 1;
             say!(out, "{path}: {} not run: {why}", tool.command());
         }
+    }
+    let mut off = 0_usize;
+    for (rule, reason) in run.policy.turned_off() {
+        off += 1;
+        say!(out, "rule {rule} is off: {reason}");
     }
     for tool in Tool::ALL {
         if !run.tools.runs(tool) {
@@ -81,28 +87,28 @@ pub fn text(run: &Run) -> String {
     }
     say!(
         out,
-        "{} file(s): {findings} finding(s), {ignored} ignored, {unchecked} check(s) not run",
-        run.files.len()
+        "{checked} file(s): {findings} finding(s), {skipped} skipped, {off} rule(s) off, {unchecked} check(s) not run"
     );
     out
 }
 
 struct Records<'a> {
     subject: &'a str,
-    records: Vec<CheckResult>,
+    run: &'a Run,
+    out: Vec<CheckResult>,
 }
 
 impl Records<'_> {
-    fn push(
-        &mut self,
+    fn record(
+        &self,
         file: &FileResult,
         check: &str,
         outcome: Outcome,
         weight: u8,
         evidence: Option<String>,
-    ) {
+    ) -> CheckResult {
         let not_measured = matches!(outcome, Outcome::Unknown | Outcome::Error);
-        self.records.push(CheckResult {
+        CheckResult {
             subject: self.subject.to_owned(),
             check: check.to_owned(),
             checker: Some(CHECKER.to_owned()),
@@ -116,67 +122,148 @@ impl Records<'_> {
                 parent: None,
             }),
             suppression: None,
-        });
+        }
     }
 
-    fn finding(&mut self, file: &FileResult, item: &Item) {
-        let (outcome, weight) = if item.error {
-            (Outcome::Fail, WEIGHT)
+    fn push(
+        &mut self,
+        file: &FileResult,
+        check: &str,
+        outcome: Outcome,
+        weight: u8,
+        evidence: Option<String>,
+    ) {
+        let record = self.record(file, check, outcome, weight, evidence);
+        self.out.push(record);
+    }
+
+    fn finding(&self, file: &FileResult, item: &Item) -> CheckResult {
+        let outcome = if item.error {
+            Outcome::Fail
         } else {
-            (Outcome::Warn, ADVICE_WEIGHT)
+            Outcome::Warn
         };
         let line = item
             .line
             .map_or_else(String::new, |line| format!("line {line}: "));
         let evidence = format!("{line}{}{}", item.detail, fix_suffix(item));
-        self.push(file, &item.rule, outcome, weight, Some(evidence));
+        self.record(file, &item.rule, outcome, item.weight(), Some(evidence))
     }
 
-    fn own_rules(&mut self, file: &FileResult) {
-        let own = match &file.own {
-            Ok(own) => own,
-            Err(error) => {
-                let evidence = Some(error.clone());
-                self.push(file, "dockerfile-rules", Outcome::Error, WEIGHT, evidence);
-                return;
-            }
+    /// A skipped finding keeps its outcome; the suppression says why, and only holds with a date.
+    fn skipped(&self, file: &FileResult, item: &Item, skip: &Skip) -> CheckResult {
+        let path = file.path.to_string_lossy();
+        let (who, location) = match skip.origin {
+            Origin::Comment(line) => ("inline comment", Some(format!("inline:{path}:{line}"))),
+            Origin::Config => (
+                "config file",
+                self.run
+                    .config
+                    .as_ref()
+                    .map(|config| format!("file:{}", config.display())),
+            ),
+            Origin::CommandLine => ("command line", None),
         };
-        for rule in Rule::ALL {
-            let id = rule.id();
-            let mut clean = true;
-            for skip in own.ignored.iter().filter(|skip| skip.rule == rule) {
-                clean = false;
-                let evidence = format!("line {}: ignored: {}", skip.line, skip.reason);
-                self.push(file, id, Outcome::Info, WEIGHT, Some(evidence));
+        let mut record = self.finding(file, item);
+        record.suppression = Some(Suppression {
+            who: Some(who.to_owned()),
+            why: Some(skip.reason.clone()),
+            added: skip.added.clone().filter(|day| is_calendar_date(day)),
+            until: None,
+            location,
+            state: None,
+        });
+        record
+    }
+
+    /// One record per finding of the file, and one `pass` or `info` for each own rule without one.
+    fn own_rules(&mut self, file: &FileResult) {
+        let found: Vec<CheckResult> = file
+            .items
+            .iter()
+            .map(|item| self.finding(file, item))
+            .chain(
+                file.skipped
+                    .iter()
+                    .map(|(item, skip)| self.skipped(file, item, skip)),
+            )
+            .collect();
+        let has = |rule: &str| found.iter().any(|record| record.check == rule);
+        if file.dockerfile && file.unread.is_none() {
+            let path = file.path.to_string_lossy();
+            let ids = Rule::ALL
+                .iter()
+                .map(|rule| rule.id())
+                .chain([SKIP_NO_REASON, SKIP_UNUSED]);
+            for id in ids {
+                let weight = entry(id).map_or(TOOL_WEIGHT, |e| e.weight);
+                if has(id) || self.run.policy.off(id).is_some() {
+                    continue;
+                }
+                match self.run.policy.outside(id, &path) {
+                    Some(reason) => {
+                        let evidence = Some(format!("not applied to this path: {reason}"));
+                        self.push(file, id, Outcome::Info, weight, evidence);
+                    }
+                    None => self.push(file, id, Outcome::Pass, weight, None),
+                }
             }
-            for item in own.items.iter().filter(|item| item.rule == id) {
-                clean = false;
-                self.finding(file, item);
-            }
-            if clean {
-                self.push(file, id, Outcome::Pass, WEIGHT, None);
+        }
+        if let Some(error) = &file.unread {
+            let evidence = Some(error.clone());
+            self.push(
+                file,
+                "dockerfile-rules",
+                Outcome::Error,
+                TOOL_WEIGHT,
+                evidence,
+            );
+        }
+        self.out.extend(found);
+        if file.dockerfile {
+            let off: Vec<(String, String)> = self
+                .run
+                .policy
+                .turned_off()
+                .map(|(rule, reason)| (rule.to_owned(), format!("off: {reason}")))
+                .collect();
+            for (rule, evidence) in off {
+                let weight = entry(&rule).map_or(TOOL_WEIGHT, |e| e.weight);
+                self.push(file, &rule, Outcome::Info, weight, Some(evidence));
             }
         }
     }
 
     fn external_tools(&mut self, file: &FileResult) {
-        for (tool, result) in &file.external {
+        if !file.dockerfile {
+            return;
+        }
+        for tool in Tool::ALL {
+            if !self.run.tools.runs(tool) {
+                let evidence = Some("left out by an option of this run".to_owned());
+                self.push(file, tool.name(), Outcome::Info, TOOL_WEIGHT, evidence);
+            }
+        }
+        for (tool, status) in &file.external {
             let name = tool.name();
-            match result {
-                External::Ran(items) if items.is_empty() => {
-                    self.push(file, name, Outcome::Pass, WEIGHT, None);
-                }
-                External::Ran(items) => {
-                    for item in items {
-                        self.finding(file, item);
+            let prefix = format!("{name}/");
+            match status {
+                Status::Ran => {
+                    let reported = file
+                        .items
+                        .iter()
+                        .chain(file.skipped.iter().map(|(item, _)| item))
+                        .any(|item| item.rule.starts_with(&prefix));
+                    if !reported {
+                        self.push(file, name, Outcome::Pass, TOOL_WEIGHT, None);
                     }
                 }
-                External::Missing => {
+                Status::Missing => {
                     let evidence = format!("{} is not installed", tool.command());
-                    self.push(file, name, Outcome::Unknown, WEIGHT, Some(evidence));
+                    self.push(file, name, Outcome::Unknown, TOOL_WEIGHT, Some(evidence));
                 }
-                External::Failed(error) => {
-                    self.push(file, name, Outcome::Error, WEIGHT, Some(error.clone()));
+                Status::Failed(error) => {
+                    self.push(file, name, Outcome::Error, TOOL_WEIGHT, Some(error.clone()));
                 }
             }
         }
@@ -187,14 +274,15 @@ impl Records<'_> {
 pub fn json(run: &Run, subject: &str) -> anyhow::Result<String> {
     let mut records = Records {
         subject,
-        records: Vec::new(),
+        run,
+        out: Vec::new(),
     };
     for file in &run.files {
         records.own_rules(file);
         records.external_tools(file);
     }
     let mut out = String::new();
-    for record in records.records {
+    for record in records.out {
         record.validate()?;
         out.push_str(&serde_json::to_string(&record)?);
         out.push('\n');

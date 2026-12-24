@@ -21,13 +21,19 @@ fn stub(dir: &Path, name: &str, script: &str) {
 
 /// Run `check` on `text` with only `tools` on `PATH`.
 fn check(text: &str, tools: &[(&str, &str)], args: &[&str]) -> (i32, String) {
+    let mut all = vec!["check"];
+    all.extend(args);
+    run(text, tools, &all)
+}
+
+/// Run a command beside a `Dockerfile` holding `text`.
+fn run(text: &str, tools: &[(&str, &str)], args: &[&str]) -> (i32, String) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("Dockerfile"), text).unwrap();
     for (name, script) in tools {
         stub(dir.path(), name, script);
     }
     let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
-        .arg("check")
         .args(args)
         .current_dir(dir.path())
         .env("PATH", dir.path())
@@ -107,4 +113,93 @@ fn json_is_one_valid_check_result_per_line() {
     assert_eq!(outcome("build-base-pin"), Outcome::Fail);
     assert_eq!(outcome("build-cache-mount"), Outcome::Pass);
     assert_eq!(outcome("hadolint"), Outcome::Unknown);
+    assert_eq!(outcome("buildkit"), Outcome::Info);
+}
+
+#[test]
+fn rules_and_explain_read_the_catalogue() {
+    let (code, out) = run(GOOD, &[], &["rules"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("build-base-pin"), "{out}");
+    let (code, out) = run(GOOD, &[], &["explain", "runtime-root"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Basis: sourced: https://"), "{out}");
+    assert_eq!(run(GOOD, &[], &["explain", "no-such"]).0, 2);
+}
+
+#[test]
+fn a_skip_is_counted_and_carried_as_a_suppression() {
+    let text =
+        "# docker-checks: ignore=build-base-pin added=2026-12-24 local image\nFROM local\nUSER 1\n";
+    let skip = "runtime-base:chosen elsewhere";
+    let (code, out) = check(text, &[], &[ALONE[0], ALONE[1], "--skip", skip]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("Dockerfile:2: build-base-pin skipped: local image"),
+        "{out}"
+    );
+    assert!(out.contains("2 skipped"), "{out}");
+    let (_, out) = check(text, &[], &[ALONE[0], ALONE[1], "--json", "--skip", skip]);
+    let records: Vec<CheckResult> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let pin = records
+        .iter()
+        .find(|r| r.check == "build-base-pin")
+        .unwrap();
+    assert_eq!(pin.outcome, Outcome::Fail);
+    assert!(pin.suppression.as_ref().unwrap().is_active("2026-12-24"));
+}
+
+#[test]
+fn a_skip_without_a_reason_or_without_a_match_fails() {
+    let (code, out) = check(GOOD, &[], &[ALONE[0], ALONE[1], "--skip", "runtime-root"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("--skip: skip-no-reason"), "{out}");
+    let (code, out) = check(GOOD, &[], &[ALONE[0], ALONE[1], "--skip", "runtime-root:x"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("--skip: skip-unused"), "{out}");
+}
+
+#[test]
+fn a_config_turns_a_rule_off_aloud_and_refuses_unknown_ids() {
+    let off = "[rules.build-base-pin]\nenabled = false\nreason = \"mirrored\"\n";
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("c.toml");
+    fs::write(&config, off).unwrap();
+    let config = config.to_str().unwrap();
+    let args = [ALONE[0], ALONE[1], "--config", config];
+    let (code, out) = check("FROM scratch\nUSER 1\n", &[], &args);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("rule build-base-pin is off: mirrored"),
+        "{out}"
+    );
+    let (_, out) = check(
+        BAD,
+        &[],
+        &[ALONE[0], ALONE[1], "--json", "--config", config],
+    );
+    let record: CheckResult = out
+        .lines()
+        .map(|l| serde_json::from_str::<CheckResult>(l).unwrap())
+        .find(|r| r.check == "build-base-pin")
+        .unwrap();
+    assert_eq!(record.outcome, Outcome::Info);
+    fs::write(config, "[rules.no-such]\nenabled = false\n").unwrap();
+    assert_eq!(check(GOOD, &[], &args).0, 2);
+}
+
+#[test]
+fn an_external_finding_can_be_skipped_on_its_line() {
+    let hadolint = r#"echo '[{"code":"DL3000","level":"error","line":3,"message":"m"}]'; exit 1"#;
+    let text =
+        "FROM scratch\n# docker-checks: ignore=hadolint/DL3000 relative on purpose\nUSER 1\n";
+    let (code, out) = check(text, &[("hadolint", hadolint)], &["--no-buildx"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("hadolint/DL3000 skipped: relative on purpose"),
+        "{out}"
+    );
 }
