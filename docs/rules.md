@@ -196,11 +196,37 @@ Does not:
 
 ```dockerfile
 FROM debian:trixie-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build
-RUN --mount=type=cache,target=/src/target,sharing=locked cargo build
+RUN --mount=type=cache,id=app-target,target=/src/target,sharing=locked cargo build
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
 Fix: Add `sharing=locked` to the target dir mount.
+
+## build-cargo-target-id
+
+**named cargo target cache** (weight 40, basis: [source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache), since 0.1.0)
+
+A cache mount of a cargo target dir has no id.
+
+Without an id the target path names the cache, so unrelated builds with the same path share one.
+
+Raises it:
+
+```dockerfile
+FROM debian:trixie-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build
+RUN --mount=type=cache,target=/src/target,sharing=locked cargo build
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+Does not:
+
+```dockerfile
+FROM debian:trixie-slim@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build
+RUN --mount=type=cache,id=app-target,target=/src/target,sharing=locked cargo build
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+Fix: Add `id=<project>-target` to the target dir mount.
 
 ## build-base-pin
 

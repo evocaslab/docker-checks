@@ -11,6 +11,8 @@ local paths in code, docs, fixtures or commits.
 - Rule ids are stable: never rename or reuse one.
 - Do not read or copy the source or rule text of GPL or AGPL Dockerfile linters.
 - Publishing a crate, a tag or a release is the maintainer's decision.
+- A release: the version in `Cargo.toml`, a dated changelog section, then the tag `vX.Y.Z` on main, which the
+  release workflow builds.
 
 ## Layout
 

@@ -203,3 +203,14 @@ fn an_external_finding_can_be_skipped_on_its_line() {
         "{out}"
     );
 }
+
+#[test]
+fn version_names_the_commit() {
+    let (code, out) = run(GOOD, &[], &["--version"]);
+    assert_eq!(code, 0, "{out}");
+    let start = concat!("docker-checks ", env!("CARGO_PKG_VERSION"), " (");
+    assert!(
+        out.starts_with(start) && out.trim_end().ends_with(')'),
+        "{out}"
+    );
+}

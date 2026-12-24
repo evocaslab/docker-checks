@@ -278,16 +278,22 @@ fn check_run(instruction: &Instruction, stage: &mut Stage) -> Vec<(Rule, String)
                 .filter_map(|call| call.flag_value("--target-dir"))
                 .map(|value| expand(value, &vars)),
         );
-        for mount in mounts.iter().filter(|mount| !mount.locked) {
+        for mount in &mounts {
             let is_target = mount.target.rsplit('/').next() == Some("target")
                 || mount.id.contains("target")
                 || targets
                     .iter()
                     .any(|t| t.trim_end_matches('/') == mount.target);
-            if is_target {
+            if is_target && !mount.locked {
                 found.push((
                     Rule::TargetLocked,
                     format!("cargo target cache {} without sharing=locked", mount.target),
+                ));
+            }
+            if is_target && mount.id.is_empty() {
+                found.push((
+                    Rule::TargetId,
+                    format!("cargo target cache {} without an id", mount.target),
                 ));
             }
         }

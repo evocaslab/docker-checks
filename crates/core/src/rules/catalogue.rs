@@ -40,7 +40,7 @@ macro_rules! build {
 }
 
 /// Every entry: the Dockerfile rules in report order, then the rules about skips.
-pub static CATALOGUE: [Entry; 12] = [
+pub static CATALOGUE: [Entry; 13] = [
     Entry {
         id: "runtime-base",
         name: "minimal runtime base",
@@ -149,11 +149,32 @@ pub static CATALOGUE: [Entry; 12] = [
         ),
         good: concat!(
             build!(),
-            "RUN --mount=type=cache,target=/src/target,sharing=locked cargo build\n",
+            "RUN --mount=type=cache,id=app-target,target=/src/target,sharing=locked cargo build\n",
             app!()
         ),
         fix: "Add `sharing=locked` to the target dir mount.",
         weight: 60,
+        basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: "build-cargo-target-id",
+        name: "named cargo target cache",
+        what: "A cache mount of a cargo target dir has no id.",
+        why: "Without an id the target path names the cache, so unrelated builds with the same path share one.",
+        bad: concat!(
+            build!(),
+            "RUN --mount=type=cache,target=/src/target,sharing=locked cargo build\n",
+            app!()
+        ),
+        good: concat!(
+            build!(),
+            "RUN --mount=type=cache,id=app-target,target=/src/target,sharing=locked cargo build\n",
+            app!()
+        ),
+        fix: "Add `id=<project>-target` to the target dir mount.",
+        weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/reference/dockerfile/#run---mounttypecache"),
         since: SINCE,
         options: &[],

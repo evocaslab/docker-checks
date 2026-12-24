@@ -12,10 +12,21 @@ How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). What people use it for: [do
 Name and look: [docs/brand.md](docs/brand.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 Decisions: [docs/decisions/](docs/decisions/README.md).
 
-## Quick start
+## Install
+
+With Rust 1.100 or newer:
 
 ```bash
 cargo install --git https://github.com/evocaslab/docker-checks --locked docker-checks
+```
+
+No release is tagged yet and the crate is not on crates.io. From the first release on, add `--tag v<version>`,
+or take the Linux x86_64 binary and its `SHA256SUMS` from the releases page. `docker-checks --version` prints
+the version and the commit it was built from.
+
+## Quick start
+
+```bash
 docker-checks check Dockerfile
 ```
 
@@ -43,6 +54,7 @@ one is named in the output and the exit code is not 0. `--no-buildx` and `--no-h
 | `runtime-add-url` | `ADD` from a URL in the last stage |
 | `build-cache-mount` | a cargo, uv, pnpm or npm dependency build without its cache mount |
 | `build-cargo-target-locked` | a cached cargo target dir without `sharing=locked` |
+| `build-cargo-target-id` | a cached cargo target dir without an `id` |
 | `build-base-pin` | an external base without tag and digest |
 | `build-apt-docker-clean` | an apt cache mount while `docker-clean` is in place |
 
@@ -63,7 +75,7 @@ One instruction, in the comment block above it (also for `hadolint/<code>` and `
 RUN apk add --no-cache git
 ```
 
-`# runtime-base: <reason>` above `FROM` does the same for `runtime-base`, `# build-cache: <reason>` for the four build
+`# runtime-base: <reason>` above `FROM` does the same for `runtime-base`, `# build-cache: <reason>` for the five build
 rules.
 
 One run:

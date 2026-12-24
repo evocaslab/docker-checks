@@ -29,6 +29,8 @@ pub enum Rule {
     CacheMount,
     /// A cached cargo target dir is `sharing=locked`.
     TargetLocked,
+    /// A cached cargo target dir has an `id`.
+    TargetId,
     /// An external base has a tag and a digest.
     BasePin,
     /// An apt cache mount comes after `docker-clean` is removed.
@@ -37,7 +39,7 @@ pub enum Rule {
 
 impl Rule {
     /// Every rule, in report order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::RuntimeBase,
         Self::RuntimeRoot,
         Self::ShellForm,
@@ -46,6 +48,7 @@ impl Rule {
         Self::AddUrl,
         Self::CacheMount,
         Self::TargetLocked,
+        Self::TargetId,
         Self::BasePin,
         Self::AptDockerClean,
     ];
@@ -62,6 +65,7 @@ impl Rule {
             Self::AddUrl => "runtime-add-url",
             Self::CacheMount => "build-cache-mount",
             Self::TargetLocked => "build-cargo-target-locked",
+            Self::TargetId => "build-cargo-target-id",
             Self::BasePin => "build-base-pin",
             Self::AptDockerClean => "build-apt-docker-clean",
         }

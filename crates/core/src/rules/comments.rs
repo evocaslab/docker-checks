@@ -23,9 +23,10 @@ static IGNORE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static MARKER: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"#\s*(runtime-base|build-cache):[ \t]*(.*)$").ok());
 
-const BUILD: [Rule; 4] = [
+const BUILD: [Rule; 5] = [
     Rule::CacheMount,
     Rule::TargetLocked,
+    Rule::TargetId,
     Rule::BasePin,
     Rule::AptDockerClean,
 ];
