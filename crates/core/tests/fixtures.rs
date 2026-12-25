@@ -158,3 +158,15 @@ fn a_runtime_base_marker_on_an_earlier_stage_is_not_an_unused_skip() {
     let ids = broken(text).unwrap();
     assert!(!ids.contains(&"skip-unused"), "{ids:?}");
 }
+
+#[test]
+fn a_tool_built_twice_around_another_is_reported_once() {
+    let text = "FROM scratch\nRUN cargo fetch && npm ci && cargo build --release\n";
+    let found = scan(text, &[]).unwrap();
+    let cargo = found
+        .findings
+        .iter()
+        .filter(|f| f.rule == Rule::CacheMount && f.detail.starts_with("cargo"))
+        .count();
+    assert_eq!(cargo, 1, "{:?}", found.findings);
+}

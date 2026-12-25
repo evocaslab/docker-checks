@@ -339,3 +339,22 @@ fn a_file_is_replaced_whole_and_an_unwritable_one_is_reported() {
     );
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }
+
+#[test]
+fn a_path_that_is_no_regular_file_never_passes() {
+    let (code, out) = run(
+        GOOD,
+        &[],
+        &["check", "--no-buildx", "--no-hadolint", "/dev/null"],
+    );
+    assert_eq!(code, 2, "{out}");
+}
+
+#[test]
+fn a_skip_of_a_rule_nobody_knows_is_unused() {
+    for name in ["limits", "compse-limits", "hadolnt/DL3008"] {
+        let text = format!("# docker-checks: ignore={name} why\n{GOOD}");
+        let (_, out) = check(&text, &[], &ALONE);
+        assert!(out.contains("skip-unused"), "{name}: {out}");
+    }
+}

@@ -669,3 +669,36 @@ fn a_file_that_is_no_compose_file_is_unknown() {
     }
     assert!(!dir.path().join("asked").exists());
 }
+
+#[test]
+fn compose_is_not_asked_about_a_file_that_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    stub(
+        dir.path(),
+        "echo 'open missing.yaml: no such file or directory' >&2; exit 1",
+    );
+    let ran = compose(dir.path(), Some(dir.path()), &["--json", "missing.yaml"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    let failed: Vec<_> = records(&ran.out)
+        .into_iter()
+        .filter(|r| r.outcome == Outcome::Fail)
+        .map(|r| r.check)
+        .collect();
+    assert_eq!(failed, Vec::<String>::new(), "{}", ran.out);
+}
+
+#[test]
+fn a_skip_of_a_dockerfile_tool_is_not_judged_on_compose() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "[[skip]]\nrule = \"hadolint/DL3008\"\npath = \"**\"\nreason = \"x\"\n\
+                  [[skip]]\nrule = \"buildkit/JSONArgsRecommended\"\npath = \"**\"\nreason = \"x\"\n";
+    write(
+        dir.path(),
+        &[("compose.yaml", WEB), ("docker-checks.toml", config)],
+    );
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    let unused = records(&ran.out)
+        .into_iter()
+        .any(|r| r.check == "skip-unused" && r.outcome == Outcome::Fail);
+    assert!(!unused, "{}", ran.out);
+}

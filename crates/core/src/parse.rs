@@ -191,6 +191,8 @@ fn heredoc_openers(rest: &str) -> Vec<(String, bool)> {
             let word = word.trim_start_matches(|c: char| c.is_ascii_digit());
             let name = word.strip_prefix("<<")?;
             let (name, strip_tabs) = name.strip_prefix('-').map_or((name, false), |n| (n, true));
+            // Docker reads `<<\EOF` as `<<EOF`
+            let name = name.strip_prefix('\\').unwrap_or(name);
             let name = name.trim_matches(['"', '\'']);
             let valid = !name.is_empty()
                 && name
