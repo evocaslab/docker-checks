@@ -29,10 +29,10 @@ skipped with a reason.
 
 ## Done when
 
-- [ ] the five rules run by `docker-checks compose`, with fixtures, and hosted CI passes
-- [ ] a test with real Compose shows a secret from an env file in no output
-- [ ] a test with real Compose shows the safe fix keeps the config model
-- [ ] without Docker every merged-model rule is `unknown` and the exit code is not 0
+- [x] the five rules run by `docker-checks compose`, with fixtures, and hosted CI passes
+- [x] a test with real Compose shows a secret from an env file in no output
+- [x] a test with real Compose shows the safe fix keeps the config model
+- [x] without Docker every merged-model rule is `unknown` and the exit code is not 0
 
 ## Not in scope (later slices)
 
@@ -53,7 +53,8 @@ none
 
 ## Progress
 
-Slice 1 is on branch `claude/compose-rules` (draft PR 5).
+Slice 1 is on branch `claude/compose-rules` (draft PR 5), not merged. Hosted CI passed at `27eaaae`, including the
+tests that need Docker (Compose 5.1.3).
 
 Known gaps:
 
