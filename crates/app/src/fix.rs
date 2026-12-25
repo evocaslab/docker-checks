@@ -20,7 +20,7 @@ pub struct Change {
 /// The safe fixes for the findings of `path` that the policy keeps. `None` when there is nothing to change,
 /// or the file cannot be read; the check reports that.
 pub fn of(path: &Path, policy: &Policy) -> Option<Change> {
-    let old = std::fs::read_to_string(path).ok()?;
+    let old = crate::compose::regular(path).ok()?;
     let found = scan(&old, policy.option("runtime-base", "also-minimal")).ok()?;
     let judged = policy.judge(
         &path.to_string_lossy(),

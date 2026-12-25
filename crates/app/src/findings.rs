@@ -120,7 +120,8 @@ impl Run {
 
 /// The scan of a file and its text.
 fn read(path: &Path, policy: &Policy) -> Result<(Scan, String), String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    // the other tools are only run on a regular file, so anything else is not checked
+    let text = crate::compose::regular(path).map_err(|e| e.to_string())?;
     let also_minimal = policy.option("runtime-base", "also-minimal");
     let found = scan(&text, also_minimal).map_err(|e| e.to_string())?;
     Ok((found, text))
@@ -165,11 +166,19 @@ fn check_file(
             external.push((tool, status));
         }
     }
+    // a name that is no rule counts as judged, so a skip of it is reported as unused
     let ran = |rule: &str| match rule.split_once('/') {
-        Some((source, _)) => external
-            .iter()
-            .any(|(tool, status)| tool.name() == source && matches!(status, Status::Ran)),
-        None => unread.is_none() && !rule.starts_with("compose-"),
+        Some((source, _))
+            if [Tool::Buildx, Tool::Hadolint]
+                .iter()
+                .any(|t| t.name() == source) =>
+        {
+            external
+                .iter()
+                .any(|(tool, status)| tool.name() == source && matches!(status, Status::Ran))
+        }
+        Some(_) => unread.is_none(),
+        None => unread.is_none() && (entry(rule).is_none() || !rule.starts_with("compose-")),
     };
     let name = path.to_string_lossy();
     let judged = policy.judge(&name, items, &found.comments, ran, usage);

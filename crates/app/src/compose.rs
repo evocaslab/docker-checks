@@ -17,6 +17,7 @@ use anyhow::bail;
 use docker_checks_core::compose::{
     ADVICE, CONFIG, Found, LIMITS, MODEL_RULES, Model, OBSOLETE, Options, Place, Source, check,
 };
+use docker_checks_core::entry;
 use docker_checks_core::policy::{Policy, Usage};
 
 use crate::findings::{FileResult, Item, Kind};
@@ -277,7 +278,7 @@ fn ask(files: &[PathBuf], limit: Duration) -> Answer {
 }
 
 /// The text of a regular file: reading a pipe would never end.
-fn regular(path: &Path) -> io::Result<String> {
+pub fn regular(path: &Path) -> io::Result<String> {
     if !std::fs::metadata(path)?.is_file() {
         return Err(io::Error::other("not a regular file"));
     }
@@ -465,6 +466,13 @@ pub fn run(
             files: &mut files,
             at,
         };
+        let unread = |index: &usize| members.files.get(*index).is_some_and(|f| f.source.is_err());
+        if members.at.iter().any(unread) {
+            let why = "a file of the combination cannot be read";
+            members.unknown(&[CONFIG], why);
+            members.unknown(&MODEL_RULES, why);
+            continue;
+        }
         if !is_compose(&combination.files) {
             members.unknown(&[CONFIG, OBSOLETE], NOT_COMPOSE);
             members.unknown(&MODEL_RULES, NOT_COMPOSE);
@@ -525,7 +533,10 @@ fn finish(mut file: File, policy: &Policy, usage: &mut Usage) -> FileResult {
     let name = file.path.to_string_lossy().into_owned();
     let unknown = &file.unknown;
     let ran = |rule: &str| {
-        unread.is_none() && rule.starts_with("compose-") && !unknown.contains_key(rule)
+        // a name that is no rule counts as judged, so a skip of it is reported as unused
+        unread.is_none()
+            && (entry(rule).is_none() || rule.starts_with("compose-"))
+            && !unknown.contains_key(rule)
     };
     let judged = policy.judge(&name, file.items, &source.comments, ran, usage);
     let mut items = judged.kept;

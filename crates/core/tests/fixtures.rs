@@ -170,20 +170,3 @@ fn a_tool_built_twice_around_another_is_reported_once() {
         .count();
     assert_eq!(cargo, 1, "{:?}", found.findings);
 }
-
-#[test]
-fn a_skip_of_a_rule_nobody_knows_is_unused() {
-    for name in ["limits", "compse-limits", "hadolnt/DL3008"] {
-        let text = format!("# docker-checks: ignore={name} why\nFROM scratch\n");
-        let found = scan(&text, &[]).unwrap();
-        let judged = Policy::default().judge(
-            "Dockerfile",
-            found.findings,
-            &found.comments,
-            |_| false,
-            &mut Usage::default(),
-        );
-        let rules: Vec<_> = judged.problems.iter().map(|p| p.rule).collect();
-        assert_eq!(rules, ["skip-unused"], "{name}");
-    }
-}

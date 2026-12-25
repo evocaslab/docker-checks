@@ -304,8 +304,12 @@ fn check_run(
             .collect()
     };
     let mut found = Vec::new();
-    let mut builds: Vec<Tool> = calls.iter().filter_map(Call::dependency_build).collect();
-    builds.dedup();
+    let mut builds: Vec<Tool> = Vec::new();
+    for tool in calls.iter().filter_map(Call::dependency_build) {
+        if !builds.contains(&tool) {
+            builds.push(tool);
+        }
+    }
     for tool in builds {
         let dirs = dirs(tool);
         if !mounts.iter().any(|mount| tool.served_by(mount, &dirs)) {
@@ -374,7 +378,7 @@ fn check_run(
 }
 
 /// Record the variables of an `ENV` or `ARG` instruction. An `ARG` without a value takes the global default.
-fn set_vars(instruction: &Instruction, vars: &mut Vars, global: &Vars) {
+pub(super) fn set_vars(instruction: &Instruction, vars: &mut Vars, global: &Vars) {
     let words = shell::raw_words(&instruction.rest);
     let unquote = |value: &str, vars: &Vars| expand(value.trim_matches(['"', '\'']), vars);
     let legacy_env =

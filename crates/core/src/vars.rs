@@ -11,10 +11,10 @@ pub fn expand(text: &str, vars: &Vars) -> String {
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('$') {
         out.push_str(before);
-        let (name, fallback, length) = read_reference(after);
-        let value = vars.get(name).map(String::as_str).or(fallback);
-        if let Some(value) = value.filter(|_| !name.is_empty()) {
-            out.push_str(value);
+        let (name, operator, length) = read_reference(after);
+        let value = vars.get(name).map(String::as_str);
+        if let Some(value) = resolve(value, operator, vars).filter(|_| !name.is_empty()) {
+            out.push_str(&value);
         } else {
             out.push('$');
             out.push_str(after.get(..length).unwrap_or_default());
@@ -25,20 +25,46 @@ pub fn expand(text: &str, vars: &Vars) -> String {
     out
 }
 
-/// The name, the `:-` default and the length of the reference at the start of `text` (after the `$`).
-fn read_reference(text: &str) -> (&str, Option<&str>, usize) {
+/// What a reference stands for; `None` leaves it as written.
+fn resolve(value: Option<&str>, operator: &str, vars: &Vars) -> Option<String> {
+    let word = |prefix: &str| operator.strip_prefix(prefix).map(|word| expand(word, vars));
+    let filled = value.filter(|value| !value.is_empty());
+    if let Some(default) = word(":-") {
+        return Some(filled.map_or(default, str::to_owned));
+    }
+    if let Some(default) = word("-") {
+        return Some(value.map_or(default, str::to_owned));
+    }
+    // an unknown variable may still be set at build time, so its alternative is not decided here
+    if let Some(other) = word(":+") {
+        return value.map(|value| {
+            if value.is_empty() {
+                String::new()
+            } else {
+                other
+            }
+        });
+    }
+    if let Some(other) = word("+") {
+        return value.map(|_| other);
+    }
+    let plain = operator.is_empty() || operator.starts_with('?') || operator.starts_with(":?");
+    value.filter(|_| plain).map(str::to_owned)
+}
+
+/// The name, the operator with its word and the length of the reference at the start of `text` (after the `$`).
+fn read_reference(text: &str) -> (&str, &str, usize) {
     let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
     if let Some(inner) = text.strip_prefix('{') {
         let Some((body, _)) = inner.split_once('}') else {
-            return ("", None, 0);
+            return ("", "", 0);
         };
         let end = body.find(|c| !is_name(c)).unwrap_or(body.len());
         let (name, tail) = body.split_at(end);
-        let fallback = tail.strip_prefix(":-").or_else(|| tail.strip_prefix('-'));
-        return (name, fallback, body.len() + 2);
+        return (name, tail, body.len() + 2);
     }
     let end = text.find(|c| !is_name(c)).unwrap_or(text.len());
-    (text.split_at(end).0, None, end)
+    (text.split_at(end).0, "", end)
 }
 
 #[cfg(test)]

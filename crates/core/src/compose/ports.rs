@@ -121,10 +121,12 @@ impl Port {
     }
 
     fn addresses_overlap(&self, other: &Self) -> bool {
+        // the `:` of `${IP:-127.0.0.1}` says nothing about the family: its default does
+        let ipv6 = |ip: &str| super::with_defaults(ip).contains(':');
         let covers = |wide: &str, ip: &str| match wide {
             "" => true,
-            "0.0.0.0" => !ip.contains(':'),
-            "::" => ip.contains(':'),
+            "0.0.0.0" => !ipv6(ip),
+            "::" => ipv6(ip),
             _ => false,
         };
         self.ip == other.ip || covers(&self.ip, &other.ip) || covers(&other.ip, &self.ip)
@@ -209,7 +211,8 @@ pub(super) fn open(entries: &[Value]) -> Vec<String> {
 
 /// What is wrong with the ports of one service; `merged` adds what only a merge of files makes likely.
 pub(super) fn doubled(entries: &[Value], merged: bool) -> Vec<String> {
-    let ports = published(entries);
+    // an entry that takes any host port is still open on all addresses
+    let ports: Vec<Port> = entries.iter().filter_map(port).collect();
     let mut found = Vec::new();
     for (index, first) in ports.iter().enumerate() {
         for second in ports.iter().skip(index + 1) {
@@ -217,7 +220,8 @@ pub(super) fn doubled(entries: &[Value], merged: bool) -> Vec<String> {
                 continue;
             }
             let (a, b) = (first.shown(), second.shown());
-            if same_host_port(first, second) && first.addresses_overlap(second) {
+            let taken = !first.published.is_empty() && !second.published.is_empty();
+            if taken && same_host_port(first, second) && first.addresses_overlap(second) {
                 found.push(format!(
                     "publishes a host port twice, {a} and {b}; an override adds to `ports`, use `ports: !override`"
                 ));

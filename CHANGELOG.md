@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Rules that report more than before:
+
+- `runtime-install` sees an install with options between the manager and its verb (`apk --no-cache add`).
+- `runtime-healthcheck` reports every shell-form `HEALTHCHECK CMD` in a minimal image, and follows a stage name.
+- `runtime-base` no longer takes an image that only starts with `scratch` for `scratch`.
+- `RUN <<\EOF` is read as a heredoc, so its body is judged.
+- `skip-unused` reports a skip comment that names no rule.
+- `compose-merge-ports` sees a port without a host port that stays open beside a narrower one.
+
+Other fixes:
+
+- `check` exits 2 for a path that is not a regular file; it passed without the other tools before.
+- `runtime-base` and `runtime-root` follow stage names, inherited `USER` and `ARG` defaults in `FROM`.
+- `runtime-healthcheck` no longer reads the arguments of an exec form as programs.
+- `${VAR:-x}`, `${VAR-x}`, `${VAR:+x}` and `${VAR+x}` are expanded as Docker expands them.
+- `compose` does not ask Compose about a file that cannot be read, so it is not reported as broken.
+- The address family of `${IP:-127.0.0.1}` is that of its default.
+- `build-cache-mount` reports a tool once for one `RUN`.
+
 ## 0.1.0 (prepared 2026-12-24, not tagged)
 
 - First version: eleven rules, `docker buildx build --check` and hadolint in the same report, text and `check-result/1`
