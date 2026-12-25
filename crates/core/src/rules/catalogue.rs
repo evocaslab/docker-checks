@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use super::Rule;
+use crate::compose;
 use crate::policy::{Autofix, Basis, Entry, SKIP_NO_REASON, SKIP_UNUSED};
 
 const SINCE: &str = "0.1.0";
@@ -39,8 +40,32 @@ macro_rules! build {
     };
 }
 
-/// Every entry: the Dockerfile rules in report order, then the rules about skips.
-pub static CATALOGUE: [Entry; 13] = [
+/// The limits that make a service of an example break no Compose rule.
+macro_rules! limits {
+    () => {
+        "    mem_limit: 256m\n    pids_limit: 100\n    logging:\n      driver: local\n"
+    };
+}
+/// A service that breaks nothing, to be continued with more of its keys.
+macro_rules! web {
+    () => {
+        concat!(
+            "services:\n  web:\n    image: example.com/web:1\n",
+            limits!()
+        )
+    };
+}
+/// A database that breaks nothing, without its health check.
+macro_rules! db {
+    () => {
+        concat!("  db:\n    image: postgres:17\n", limits!())
+    };
+}
+
+/// Every entry: the Dockerfile rules in report order, the Compose rules, then the rules about skips.
+///
+/// A Compose example is one file, or several, each under a `# file: <name>` line.
+pub static CATALOGUE: [Entry; 19] = [
     Entry {
         id: "runtime-base",
         name: "minimal runtime base",
@@ -226,6 +251,115 @@ pub static CATALOGUE: [Entry; 13] = [
         options: &[],
     },
     Entry {
+        id: compose::CONFIG,
+        name: "every combination parses",
+        what: "A declared combination of Compose files and profiles does not parse, or a service in it names a \
+               service, network, volume, secret or config that is not there.",
+        why: "A combination nobody runs every day breaks unnoticed until the day it is needed.",
+        bad: concat!(web!(), "    depends_on: [cache]\n"),
+        good: concat!(
+            web!(),
+            "    depends_on: [cache]\n  cache:\n    image: example.com/cache:1\n",
+            limits!()
+        ),
+        fix: "Fix what the message points to: declare it, or give both services the same profile.",
+        autofix: Autofix::No,
+        weight: 70,
+        basis: Basis::Sourced("https://docs.docker.com/reference/compose-file/profiles/"),
+        since: SINCE,
+        options: &["combinations"],
+    },
+    Entry {
+        id: compose::MERGE_PORTS,
+        name: "an override that adds a port",
+        what: "In the merged model one host port is published twice, by one service or by two that run together, \
+               or a port stays open on all addresses beside a narrower entry from another file.",
+        why: "An override adds to `ports`; it replaces the list only with `!override`.",
+        bad: concat!(
+            "# file: compose.yaml\n",
+            web!(),
+            "    ports: [\"8080:80\"]\n# file: compose.override.yaml\nservices:\n  web:\n    ports: \
+             [\"127.0.0.1:8080:80\"]\n"
+        ),
+        good: concat!(
+            "# file: compose.yaml\n",
+            web!(),
+            "    ports: [\"8080:80\"]\n# file: compose.override.yaml\nservices:\n  web:\n    ports: !override \
+             [\"127.0.0.1:8080:80\"]\n"
+        ),
+        fix: "Write `ports: !override` in the override, or remove the entry from the base file.",
+        autofix: Autofix::No,
+        weight: 60,
+        basis: Basis::Sourced("https://docs.docker.com/reference/compose-file/merge/"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::PORTS_OPEN,
+        name: "a port open on every address",
+        what: "A port is published without a host address. This is a warning: it does not fail the run. An explicit \
+               `0.0.0.0` or `[::]` is taken as meant and raises nothing.",
+        why: "Docker then opens it on every address of the host, past the rules of many host firewalls.",
+        bad: concat!(web!(), "    ports: [\"8080:80\"]\n"),
+        good: concat!(web!(), "    ports: [\"127.0.0.1:8080:80\"]\n"),
+        fix: "Write `127.0.0.1:8080:80`, or `0.0.0.0:8080:80` when everyone is meant to reach it.",
+        autofix: Autofix::No,
+        weight: 20,
+        basis: Basis::Sourced("https://docs.docker.com/engine/network/port-publishing/"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::LIMITS,
+        name: "limits for long-running services",
+        what: "A service that keeps running has no memory limit, no process limit or no cap on its log size.",
+        why: "One leaking or forking service, or one growing log, takes the whole host with it.",
+        bad: "services:\n  web:\n    image: example.com/web:1\n",
+        good: web!(),
+        fix: "Set `mem_limit`, `pids_limit` and `logging` with the `local` driver or `max-size`; name a job that runs \
+              once with `restart: \"no\"` or the option `one-shot`. A service in only the `never` profile (option \
+              `off-profiles`) is left out.",
+        autofix: Autofix::No,
+        weight: 40,
+        basis: Basis::Sourced("https://docs.docker.com/engine/logging/drivers/json-file/"),
+        since: SINCE,
+        options: &["one-shot", "off-profiles"],
+    },
+    Entry {
+        id: compose::READY,
+        name: "wait for a ready database",
+        what: "A service depends on a database without `condition: service_healthy`, or that database has no \
+               health check in the model.",
+        why: "A started database does not accept connections yet.",
+        bad: concat!(web!(), "    depends_on: [db]\n", db!()),
+        good: concat!(
+            web!(),
+            "    depends_on:\n      db:\n        condition: service_healthy\n",
+            db!(),
+            "    healthcheck:\n      test: [\"CMD\", \"pg_isready\"]\n"
+        ),
+        fix: "Give the database a `healthcheck` and depend on it with `condition: service_healthy`.",
+        autofix: Autofix::No,
+        weight: 50,
+        basis: Basis::Sourced("https://docs.docker.com/compose/how-tos/startup-order/"),
+        since: SINCE,
+        options: &["databases"],
+    },
+    Entry {
+        id: compose::OBSOLETE,
+        name: "no ignored keys",
+        what: "A Compose file has the top-level `version` key.",
+        why: "Compose ignores it and warns, and it suggests that it picks the file format.",
+        bad: concat!("version: \"3.8\"\n", web!()),
+        good: web!(),
+        fix: "Remove the line.",
+        autofix: Autofix::Safe,
+        weight: 30,
+        basis: Basis::Sourced("https://docs.docker.com/reference/compose-file/version-and-name/"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
         id: SKIP_NO_REASON,
         name: "a skip needs a reason",
         what: "A skip in a comment, in the config or on the command line gives no reason.",
@@ -289,11 +423,16 @@ pub fn markdown() -> String {
         } else {
             format!(", options: `{}`", entry.options.join("`, `"))
         };
+        let language = if entry.id.starts_with("compose-") {
+            "yaml"
+        } else {
+            "dockerfile"
+        };
         // Writing into a `String` cannot fail.
         let _ = write!(
             out,
             "\n## {}\n\n**{}** (weight {}, basis: {basis}, auto-fix: {}, since {}{options})\n\n{}\n\n{}\n\nRaises it:\n\n\
-             ```dockerfile\n{}```\n\nDoes not:\n\n```dockerfile\n{}```\n\nFix: {}\n",
+             ```{language}\n{}```\n\nDoes not:\n\n```{language}\n{}```\n\nFix: {}\n",
             entry.id,
             entry.name,
             entry.weight,

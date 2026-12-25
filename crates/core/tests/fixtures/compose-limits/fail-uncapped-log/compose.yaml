@@ -1,0 +1,5 @@
+services:
+  web:
+    image: example.com/app:1
+    mem_limit: 64m
+    pids_limit: 50

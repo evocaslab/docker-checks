@@ -17,9 +17,21 @@ flowchart LR
     M --> J[check-result/1 JSON lines]
 ```
 
+`compose` has its own input side and the same finding model after it:
+
+```mermaid
+flowchart LR
+    Y[Compose files] --> D[docker compose config, nothing interpolated]
+    D --> R[core: compose rules on the merged model]
+    Y --> L[core: lines, comments, version key]
+    R --> M[app: one finding model]
+    L --> M
+```
+
 | Path | Holds |
 | --- | --- |
 | `crates/core` | the parser, shell word splitting, variable expansion and the rules; no input or output |
+| `crates/core/src/compose` | the Compose rules on the model, profiles, references, ports, source lines |
 | `crates/core/src/policy` | catalogue types, config, skips; no Docker words, so it can move to a shared crate |
 | `crates/core/src/rules/catalogue.rs` | the one source of each rule's text, weight and basis |
 | `crates/app` | the `docker-checks` command: files, external tools, text and JSON output, exit codes |

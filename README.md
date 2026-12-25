@@ -5,7 +5,7 @@
   <img alt="docker-checks logo" src="brand/generated/wordmark.svg" height="56">
 </picture>
 
-**One report: Dockerfile rules, BuildKit checks and hadolint.**
+**One report: Dockerfile rules, BuildKit checks and hadolint. Compose rules too.**
 
 `docker-checks` reads Dockerfiles and reports what would make the image larger, slower to build or less safe. It adds
 two kinds of rules of its own (the runtime stage, and build caching and pinning) to the findings of
@@ -47,6 +47,43 @@ one is named in the output and the exit code is not 0. `--no-buildx` and `--no-h
 `--json` prints one `check-result/1` record per line, the format of
 [OmmaScore](https://github.com/evocaslab/ommascore).
 
+## Compose files
+
+```bash
+docker-checks compose                                   # compose.yaml and its override
+docker-checks compose compose.yaml compose.prod.yaml --profile worker
+```
+
+The rules look at the merged model of `docker compose config`, so the Compose plugin is needed (no daemon). Without it
+every rule on the model is `unknown` and the exit code is 2. Compose is run with `--no-interpolate
+--no-env-resolution --env-file /dev/null`: neither the project's `.env` nor an `env_file` is read into the model, and
+variables stay as written. Docker still reads the `.env` of an included project. Nothing Compose writes is printed: a
+combination that does not parse gets a fixed message with the command that shows why. So the check reads the structure;
+it does not check the values that variables would give.
+
+No remote file is fetched: a git or OCI `include` or `extends` makes the rules `unknown`, as does a path with a variable
+that Compose cannot follow. One `docker compose config` may take 20 s (`--timeout`); then it is killed and the rules
+are `unknown`. A service with neither `image` nor `build` is `unknown` too, unless its combination is declared.
+
+Declare the combinations you run, and they are all checked:
+
+```toml
+[rules.compose-config]
+options = { combinations = ["-f compose.yaml", "-f compose.yaml -f compose.prod.yaml --profile worker"] }
+```
+
+Without a declaration and without `--profile`, the files are checked with no profile and with all of them. A skip is a
+comment above the service or key: `# docker-checks: ignore=compose-limits <reason>`.
+
+| Id | Finds |
+| --- | --- |
+| `compose-config` | a combination that does not parse, or names something that is not there |
+| `compose-merge-ports` | one host port taken twice, or an override that added to `ports` instead of `!override` |
+| `compose-ports-open` | a port published without a host address (a warning: it does not fail the run) |
+| `compose-limits` | a long-running service without memory and process limits or a log size cap |
+| `compose-ready` | waiting for a database without `service_healthy`, or a database without a health check |
+| `compose-obsolete` | the `version` key (safe fix: `--fix` removes it) |
+
 ## Rules
 
 | Id | Finds |
@@ -75,6 +112,9 @@ Two more rules watch the skips: `skip-no-reason` and `skip-unused` (a skip that 
 docker-checks check --diff Dockerfile  # show the safe fixes as a patch, write nothing
 docker-checks check --fix Dockerfile   # write them, then check the result
 ```
+
+The patch has no context lines, so that no other line of the file is printed: apply it with
+`git apply --unidiff-zero -p0`.
 
 A fix is applied only when the built image behaves the same; `rules` and `explain` show each rule's `fix: safe`,
 `unsafe` or `none`. Everything else in the file (comments, continuations, heredocs, line ends) stays byte for byte,
@@ -149,6 +189,7 @@ With [prek](https://github.com/j178/prek):
   hooks:
     - id: docker-checks       # its own rules only
     # - id: docker-checks-all # with docker build --check and hadolint
+    # - id: docker-checks-compose # the Compose files; needs docker compose
 ```
 
 ## Use with AI agents

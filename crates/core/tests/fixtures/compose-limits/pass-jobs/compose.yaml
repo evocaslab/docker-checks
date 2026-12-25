@@ -1,0 +1,15 @@
+services:
+  seed:
+    image: example.com/seed:1
+    restart: "no"
+  migrate:
+    image: example.com/app:1
+  web:
+    image: example.com/app:1
+    mem_limit: 64m
+    pids_limit: 50
+    logging:
+      driver: local
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

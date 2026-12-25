@@ -65,15 +65,25 @@ pub enum Status {
     Failed(String),
 }
 
+/// What a result is about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Dockerfile,
+    Compose,
+    /// The config or the options of the run.
+    Settings,
+}
+
 /// The results for one file, or the findings about the config or the options.
 pub struct FileResult {
     pub path: PathBuf,
     /// Why the file could not be checked against the own rules.
     pub unread: Option<String>,
-    /// True for a Dockerfile, false for the findings about the config or the options.
-    pub dockerfile: bool,
+    pub kind: Kind,
     pub items: Vec<Item>,
     pub skipped: Vec<(Item, Skip)>,
+    /// Rules that could not be evaluated, with why.
+    pub unknown: Vec<(&'static str, String)>,
     pub external: Vec<(Tool, Status)>,
 }
 
@@ -94,9 +104,11 @@ impl Run {
             .iter()
             .any(|file| file.items.iter().any(|item| item.error));
         let unchecked = self.files.iter().any(|file| {
-            file.external
-                .iter()
-                .any(|(_, status)| !matches!(status, Status::Ran))
+            !file.unknown.is_empty()
+                || file
+                    .external
+                    .iter()
+                    .any(|(_, status)| !matches!(status, Status::Ran))
         });
         match (unread, found, unchecked) {
             (false, true, _) => 1,
@@ -157,7 +169,7 @@ fn check_file(
         Some((source, _)) => external
             .iter()
             .any(|(tool, status)| tool.name() == source && matches!(status, Status::Ran)),
-        None => unread.is_none(),
+        None => unread.is_none() && !rule.starts_with("compose-"),
     };
     let name = path.to_string_lossy();
     let judged = policy.judge(&name, items, &found.comments, ran, usage);
@@ -172,9 +184,10 @@ fn check_file(
     FileResult {
         path: path.to_owned(),
         unread,
-        dockerfile: true,
+        kind: Kind::Dockerfile,
         items,
         skipped: judged.skipped,
+        unknown: Vec::new(),
         external,
     }
 }
@@ -184,12 +197,13 @@ fn about(source: PathBuf, problems: Vec<Problem>) -> Option<FileResult> {
     (!problems.is_empty()).then(|| FileResult {
         path: source,
         unread: None,
-        dockerfile: false,
+        kind: Kind::Settings,
         items: problems
             .into_iter()
             .map(|p| Item::own(p.rule, p.line, p.detail))
             .collect(),
         skipped: Vec::new(),
+        unknown: Vec::new(),
         external: Vec::new(),
     })
 }
@@ -202,11 +216,22 @@ pub fn run(
     subject: Option<&str>,
 ) -> Run {
     let mut usage = Usage::default();
-    let mut results: Vec<FileResult> = files
+    let results: Vec<FileResult> = files
         .iter()
         .map(|file| check_file(file, tools, &policy, &mut usage, subject))
         .collect();
-    let (of_config, of_options) = policy.problems(&usage);
+    finish(results, &usage, tools, policy, config)
+}
+
+/// Add what the policy itself has to say after every file was judged.
+pub fn finish(
+    mut results: Vec<FileResult>,
+    usage: &Usage,
+    tools: Tools,
+    policy: Policy,
+    config: Option<PathBuf>,
+) -> Run {
+    let (of_config, of_options) = policy.problems(usage);
     let source = config.clone().unwrap_or_else(|| PathBuf::from("config"));
     results.extend(about(source, of_config));
     results.extend(about(PathBuf::from("--skip"), of_options));

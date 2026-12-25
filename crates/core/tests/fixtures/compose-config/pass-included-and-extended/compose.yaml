@@ -1,0 +1,7 @@
+include: [other.yaml]
+services:
+  web:
+    extends:
+      file: base.yaml
+      service: base
+    depends_on: [cache]

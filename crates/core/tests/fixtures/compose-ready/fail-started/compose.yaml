@@ -1,0 +1,16 @@
+services:
+  web:
+    image: example.com/app:1
+    mem_limit: 64m
+    pids_limit: 50
+    logging:
+      driver: local
+    depends_on: [db]
+  db:
+    image: postgres:17
+    mem_limit: 64m
+    pids_limit: 50
+    logging:
+      driver: local
+    healthcheck:
+      test: ["CMD", "pg_isready"]

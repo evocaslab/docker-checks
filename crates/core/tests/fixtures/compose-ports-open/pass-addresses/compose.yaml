@@ -1,0 +1,13 @@
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    ports:
+      - "127.0.0.1:8080:80"
+      - "0.0.0.0:8443:443"
+      - target: 9000
+        published: "9000"
+        host_ip: 127.0.0.1

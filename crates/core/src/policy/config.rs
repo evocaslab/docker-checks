@@ -8,8 +8,8 @@ use serde::Deserialize;
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// Not TOML, or a key this tool does not know.
-    #[error("{0}")]
-    Read(#[from] toml::de::Error),
+    #[error("line {0}: not TOML, a key this tool does not know, or a value of the wrong type")]
+    Read(usize),
     /// A rule id nobody knows, or one that cannot be skipped.
     #[error("unknown rule id `{0}`, or a rule that cannot be skipped")]
     UnknownRule(String),
@@ -75,7 +75,12 @@ impl Config {
         text: &str,
         options: impl Fn(&str) -> &'static [&'static str],
     ) -> Result<Self, ConfigError> {
-        let config: Self = toml::from_str(text)?;
+        // The parser's own message quotes the file, which may hold a secret: only the line is kept.
+        let config: Self = toml::from_str(text).map_err(|error| {
+            let start = error.span().map_or(0, |span| span.start);
+            let lines = text.bytes().take(start).filter(|&b| b == b'\n').count();
+            ConfigError::Read(lines + 1)
+        })?;
         for (rule, settings) in &config.rules {
             for option in settings.options.keys() {
                 if !options(rule).contains(&option.as_str()) {
