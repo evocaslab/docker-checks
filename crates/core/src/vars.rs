@@ -50,6 +50,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_operators_of_a_reference_are_followed() {
+        let vars = Vars::from([
+            ("E".to_owned(), String::new()),
+            ("S".to_owned(), "r".to_owned()),
+        ]);
+        assert_eq!(expand("${E:-d}|${E-d}|${U-d}", &vars), "d||d");
+        assert_eq!(
+            expand("${S:+$S/}x|${E:+y}x|${E+y}|${S+y}", &vars),
+            "r/x|x|y|y"
+        );
+        assert_eq!(expand("${U:+y}|${S%r}", &vars), "${U:+y}|${S%r}");
+    }
+
+    #[test]
     fn expands_known_names_and_defaults_and_keeps_the_rest() {
         let vars = Vars::from([("A".to_owned(), "x".to_owned())]);
         assert_eq!(

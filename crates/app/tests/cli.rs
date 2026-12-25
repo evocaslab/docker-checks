@@ -339,3 +339,13 @@ fn a_file_is_replaced_whole_and_an_unwritable_one_is_reported() {
     );
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }
+
+#[test]
+fn a_path_that_is_no_regular_file_never_passes() {
+    let (code, out) = run(
+        GOOD,
+        &[],
+        &["check", "--no-buildx", "--no-hadolint", "/dev/null"],
+    );
+    assert_eq!(code, 2, "{out}");
+}

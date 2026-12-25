@@ -297,6 +297,20 @@ mod tests {
     }
 
     #[test]
+    fn a_port_left_open_by_a_merge_is_found_when_it_takes_any_host_port() {
+        let ports = json!(["80", "127.0.0.1:8080:80"]);
+        assert_eq!(doubled(ports.as_array().unwrap(), true).len(), 1);
+        assert_eq!(count(&ports), 0);
+    }
+
+    #[test]
+    fn the_family_of_an_address_with_a_default_is_that_of_the_default() {
+        let ip = "${IP:-127.0.0.1}:8080:80";
+        assert_eq!(count(&json!(["0.0.0.0:8080:80", ip])), 1);
+        assert_eq!(count(&json!(["[::]:8080:80", ip])), 0);
+    }
+
+    #[test]
     fn different_addresses_protocols_and_free_ports_are_fine() {
         assert_eq!(count(&json!(["127.0.0.1:8080:80", "[::1]:8080:80"])), 0);
         assert_eq!(count(&json!(["8080:80", "8080:80/udp"])), 0);
