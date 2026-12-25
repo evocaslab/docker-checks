@@ -262,7 +262,7 @@ pub static CATALOGUE: [Entry; 19] = [
             "    depends_on: [cache]\n  cache:\n    image: example.com/cache:1\n",
             limits!()
         ),
-        fix: "Fix what the message names: declare it, or give both services the same profile.",
+        fix: "Fix what the message points to: declare it, or give both services the same profile.",
         autofix: Autofix::No,
         weight: 70,
         basis: Basis::Sourced("https://docs.docker.com/reference/compose-file/profiles/"),
@@ -297,7 +297,8 @@ pub static CATALOGUE: [Entry; 19] = [
     Entry {
         id: compose::PORTS_OPEN,
         name: "a port open on every address",
-        what: "A port is published without a host address. This is a warning: it does not fail the run.",
+        what: "A port is published without a host address. This is a warning: it does not fail the run. An explicit \
+               `0.0.0.0` or `[::]` is taken as meant and raises nothing.",
         why: "Docker then opens it on every address of the host, past the rules of many host firewalls.",
         bad: concat!(web!(), "    ports: [\"8080:80\"]\n"),
         good: concat!(web!(), "    ports: [\"127.0.0.1:8080:80\"]\n"),

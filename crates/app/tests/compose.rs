@@ -540,3 +540,133 @@ fn include_and_extends_count_as_a_merge() {
         );
     }
 }
+
+/// The value that no output may hold.
+const MARK: &str = "hunter2";
+
+/// Compose files with `MARK` in every value position: values, list entries, defaults, URLs, and lines beside a fix.
+const MARKED: [&str; 9] = [
+    "services:\n  web:\n    image: a\n    depends_on: [db]\n  db:\n    image: postgres:${V:-hunter2}\n    \
+     environment: {POSTGRES_PASSWORD: hunter2}\n",
+    "version: \"3\"\nx-env: {PASS: hunter2}\nservices:\n  web:\n    image: hunter2/web:${T:-hunter2}\n    \
+     command: hunter2\n    environment:\n      PASS: hunter2\n      OTHER: ${O:-hunter2}\n    labels: [a=hunter2]\n    \
+     mem_limit: ${M:-hunter2}\n    logging:\n      options: {max-size: \"${S:-hunter2}\"}\n    ports:\n      - \
+     \"${P:-hunter2}:80\"\n      - \"${P:-hunter2}:81\"\n      - target: 82\n        published: \"hunter2\"\n    \
+     healthcheck:\n      test: [CMD, hunter2]\n",
+    "services:\n  web:\n    image: a\n    depends_on: [hunter2]\n    networks: [hunter2]\n    \
+     volumes: [\"hunter2:/x\"]\n    secrets: [hunter2]\n    configs: [hunter2]\n",
+    "services:\n  web:\n    image: a\n    network_mode: service:hunter2\n    depends_on:\n      db:\n        \
+     condition: ${C:-hunter2}\n  db:\n    image: postgres\n",
+    "version: hunter2\nservices:\n  web:\n    image: a\n",
+    "include:\n  - https://user:hunter2@example.invalid/x.git?t=hunter2\n",
+    "include:\n  - ${F:-hunter2}/compose.yaml\n",
+    "services:\n  web:\n    extends:\n      file: hunter2.yaml\n      service: hunter2\n",
+    "rules:\n  - pattern: hunter2\nversion: hunter2\n",
+];
+
+/// Config files with `MARK` in their values.
+const MARKED_CONFIGS: [&str; 5] = [
+    "[rules.compose-config]\noptions = { combinations = [\"https://u:hunter2@host\"] }\n",
+    "[rules.compose-config]\noptions = { combinations = [\"-f compose.yaml --profile hunter2\"] }\n",
+    "[rules.compose-config]\noptions = { combinations = [\"-f https://u:hunter2@example.invalid/c.yaml#hunter2\"] }\n",
+    "[rules.compose-config]\noptions = { combinations = \"https://u:hunter2@host\" }\n",
+    "[rules.compose-limits]\noptions = { one-shot = [\"hunter2\"], off-profiles = [\"hunter2\"] }\n\
+     [rules.compose-ready]\noptions = { databases = [\"hunter2\"] }\n",
+];
+
+/// Every output of every form of a run.
+fn all_outputs(dir: &Path, path: Option<&Path>, args: &[&str]) -> String {
+    let mut all = String::new();
+    for form in [&[][..], &["--json"], &["--diff"]] {
+        let ran = compose(dir, path, &[args, form].concat());
+        all.push_str(&ran.out);
+        all.push_str(&ran.err);
+    }
+    all
+}
+
+/// Each marked file, config and argument, with `path` as `PATH`.
+fn marked(path: Option<&Path>) -> String {
+    let mut all = String::new();
+    let run = |files: &[(&str, &str)], args: &[&str]| {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), files);
+        all_outputs(dir.path(), path, args)
+    };
+    for text in MARKED {
+        all.push_str(&run(&[("compose.yaml", text)], &[]));
+    }
+    for config in MARKED_CONFIGS {
+        all.push_str(&run(
+            &[("compose.yaml", WEB), ("docker-checks.toml", config)],
+            &[],
+        ));
+    }
+    let url = "https://u:hunter2@example.invalid/c.yaml?token=hunter2";
+    all.push_str(&run(&[], &[url]));
+    all.push_str(&run(&[("compose.yaml", WEB)], &["--profile", MARK]));
+    all
+}
+
+#[test]
+fn no_marked_value_is_printed_without_compose() {
+    let empty = tempfile::tempdir().unwrap();
+    let all = marked(Some(empty.path()));
+    assert!(all.contains("compose-config"), "{all}");
+    assert!(!all.contains(MARK), "{all}");
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn no_marked_value_is_printed_by_any_rule() {
+    let all = marked(None);
+    // The run was not empty: these rules had something to say.
+    for said in [
+        "names a network under",
+        "compose-merge-ports",
+        "compose-ports-open",
+        "waits for the database",
+        "-version: \"3\"",
+        "not read as a Compose file",
+        "does not parse",
+    ] {
+        assert!(all.contains(said), "{said}: {all}");
+    }
+    assert!(!all.contains(MARK), "{all}");
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn a_diff_has_no_context_and_git_applies_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!("x-a: keep\nversion: \"3\"\n{WEB}");
+    write(dir.path(), &[("compose.yaml", &text)]);
+    let ran = compose(dir.path(), None, &["--diff"]);
+    assert!(!ran.out.contains("keep"), "{}", ran.out);
+    write(dir.path(), &[("fix.patch", &ran.out)]);
+    let applied = Command::new("git")
+        .args(["apply", "--unidiff-zero", "-p0", "fix.patch"])
+        .current_dir(dir.path())
+        .env("GIT_CEILING_DIRECTORIES", dir.path())
+        .status()
+        .unwrap();
+    assert!(applied.success());
+    let after = fs::read_to_string(dir.path().join("compose.yaml")).unwrap();
+    assert_eq!(after, format!("x-a: keep\n{WEB}"));
+}
+
+#[test]
+fn a_file_that_is_no_compose_file_is_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[("compose.yaml", "version: 1\nrules:\n  - id: a\n")],
+    );
+    stub(dir.path(), "echo asked > asked; echo '{}'");
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    for rule in ["compose-config", "compose-obsolete", "compose-limits"] {
+        assert_eq!(outcomes(&ran, rule), [Outcome::Unknown], "{rule}");
+    }
+    assert!(!dir.path().join("asked").exists());
+}

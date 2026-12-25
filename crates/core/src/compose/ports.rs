@@ -73,7 +73,49 @@ fn port(entry: &Value) -> Option<Port> {
     }
 }
 
+/// A part of a port as it may be printed: the names of variables without their defaults, and literal text only when
+/// it has the shape of the part. Anything else is `…`, as it may be a secret.
+fn masked(text: &str, literal: fn(char) -> bool) -> String {
+    fn keep(out: &mut String, part: &str, literal: fn(char) -> bool) {
+        if part.chars().all(literal) {
+            out.push_str(part);
+        } else {
+            out.push('…');
+        }
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('$') {
+        keep(&mut out, before, literal);
+        let Some((name, _, tail)) = super::variable(after) else {
+            out.push('…');
+            return out;
+        };
+        if after.starts_with('{') {
+            out.extend(["${", name, "}"]);
+        } else {
+            out.push('$');
+            out.push_str(name);
+        }
+        rest = tail;
+    }
+    keep(&mut out, rest, literal);
+    out
+}
+
+fn number(c: char) -> bool {
+    c.is_ascii_digit() || c == '-'
+}
+
+fn address(c: char) -> bool {
+    c.is_ascii_hexdigit() || matches!(c, '.' | ':' | '%')
+}
+
 impl Port {
+    fn target(&self) -> String {
+        masked(&self.target, number)
+    }
+
     fn everywhere(&self) -> bool {
         matches!(self.ip.as_str(), "" | "0.0.0.0" | "::")
     }
@@ -89,20 +131,22 @@ impl Port {
     }
 
     fn shown(&self) -> String {
-        let ip = match self.ip.as_str() {
-            "" => String::new(),
+        let ip = match masked(&self.ip, address) {
+            ip if ip.is_empty() => ip,
             ip if ip.contains(':') => format!("[{ip}]:"),
             ip => format!("{ip}:"),
         };
         let protocol = match self.protocol.as_str() {
-            "tcp" => String::new(),
-            other => format!("/{other}"),
+            "tcp" => "",
+            "udp" => "/udp",
+            "sctp" => "/sctp",
+            _ => "/…",
         };
-        let published = match self.published.as_str() {
-            "" => String::new(),
+        let published = match masked(&self.published, number) {
+            published if published.is_empty() => published,
             published => format!("{published}:"),
         };
-        format!("`{ip}{published}{}{protocol}`", self.target)
+        format!("`{ip}{published}{}{protocol}`", self.target())
     }
 }
 
@@ -184,7 +228,7 @@ pub(super) fn doubled(entries: &[Value], merged: bool) -> Vec<String> {
                 found.push(format!(
                     "publishes {} both as {a} and as {b}, so it stays open on all addresses; to replace the list use \
                      `ports: !override`",
-                    first.target
+                    first.target()
                 ));
             }
         }
@@ -220,6 +264,26 @@ mod tests {
         assert_eq!(port.protocol, "udp");
         assert_eq!(short("[::1]:8080:80").unwrap().ip, "::1");
         assert_eq!(short("80").unwrap().published, "");
+    }
+
+    #[test]
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "Compose's variables, not Rust's"
+    )]
+    fn shown_ports_hold_no_default_and_no_stray_text() {
+        for (entry, shown) in [
+            ("${P:-hunter2}:80", "`${P}:80`"),
+            ("${IP:?hunter2}:8080:80", "`${IP}:8080:80`"),
+            ("hunter2:${T-hunter2}/udp", "`…:${T}/udp`"),
+            ("80$hunter:hunter2", "`80$hunter:…`"),
+            ("${hunter2:80", "`…`"),
+        ] {
+            let found = super::open(&[json!(entry)]);
+            let all = format!("{found:?}{}", short(entry).map_or_default(|p| p.shown()));
+            assert!(!all.contains("hunter2"), "{all}");
+            assert!(short(entry).is_some_and(|p| p.shown() == shown), "{all}");
+        }
     }
 
     #[test]

@@ -41,6 +41,7 @@ pub struct Source {
     /// The file is written as one flow mapping (JSON), whose keys this reader does not see.
     pub flow: bool,
     include: bool,
+    has_services: bool,
     services: BTreeMap<String, Declared>,
 }
 
@@ -151,11 +152,19 @@ impl Source {
             let depth = indent(line);
             if depth == 0 {
                 in_services = key(line).is_some_and(|(name, _)| name == "services");
+                source.has_services |= in_services;
                 (service, at_service, at_key) = (None, None, None);
                 source.include |= key(line).is_some_and(|(name, _)| name == "include");
                 if let Some(("version", value)) = key(line) {
                     let alone = block_end(&lines, at) == at;
-                    let plain = !value.is_empty() && !value.starts_with(['&', '|', '>', '{', '[']);
+                    // Only a version number: the diff prints the line it removes.
+                    let number = value
+                        .split_once(" #")
+                        .map_or(value, |(before, _)| before)
+                        .trim()
+                        .trim_matches(['"', '\'']);
+                    let plain = !number.is_empty()
+                        && number.chars().all(|c| c.is_ascii_digit() || c == '.');
                     source.versions.push(Version {
                         line: at + 1,
                         removable: alone && plain,
@@ -182,6 +191,12 @@ impl Source {
             }
         }
         source
+    }
+
+    /// The file has `services` or `include`, or is a flow mapping whose keys are not seen here.
+    #[must_use]
+    pub const fn is_compose(&self) -> bool {
+        self.has_services || self.include || self.flow
     }
 
     /// The file brings in other files, so its model is a merge: `include`, or `extends` in a service.
@@ -244,6 +259,9 @@ mod tests {
         assert!(Source::read("include:\n  - a.yaml\n").merges());
         assert!(Source::read("services:\n  a:\n    extends: b\n").merges());
         assert!(!Source::read("services:\n  a:\n    image: b\n").merges());
+        assert!(!Source::read("version: hunter2\n").versions[0].removable);
+        assert!(!Source::read("rules:\n  - id: a\n").is_compose());
+        assert!(Source::read("services: {}\n").is_compose());
         let nested = Source::read("services:\n  version:\n    image: a\n");
         assert_eq!(nested.versions, []);
     }

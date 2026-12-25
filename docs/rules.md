@@ -319,7 +319,7 @@ services:
       driver: local
 ```
 
-Fix: Fix what the message names: declare it, or give both services the same profile.
+Fix: Fix what the message points to: declare it, or give both services the same profile.
 
 ## compose-merge-ports
 
@@ -371,7 +371,7 @@ Fix: Write `ports: !override` in the override, or remove the entry from the base
 
 **a port open on every address** (weight 20, basis: [source](https://docs.docker.com/engine/network/port-publishing/), auto-fix: none, since 0.1.0)
 
-A port is published without a host address. This is a warning: it does not fail the run.
+A port is published without a host address. This is a warning: it does not fail the run. An explicit `0.0.0.0` or `[::]` is taken as meant and raises nothing.
 
 Docker then opens it on every address of the host, past the rules of many host firewalls.
 

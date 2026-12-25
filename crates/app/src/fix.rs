@@ -7,9 +7,6 @@ use std::path::Path;
 use docker_checks_core::policy::{Policy, Usage};
 use docker_checks_core::scan;
 
-/// Unchanged lines around a change in a diff.
-const CONTEXT: usize = 3;
-
 /// The content of a file before and after its safe fixes.
 pub struct Change {
     pub old: String,
@@ -91,7 +88,8 @@ impl Change {
         Ok(())
     }
 
-    /// A unified diff. A fix changes lines or removes whole ones, and never adds one.
+    /// A unified diff without context, so that no other line of the file is printed; `git apply --unidiff-zero` takes
+    /// it. A fix changes lines or removes whole ones, and never adds one.
     pub fn diff(&self, path: &Path) -> String {
         let old: Vec<&str> = self.old.split_inclusive('\n').collect();
         let mut kept = self.new.split_inclusive('\n');
@@ -106,13 +104,11 @@ impl Change {
             })
             .collect();
         let same = |i: usize| old.get(i).copied() == new.get(i).copied().flatten();
-        let changed: Vec<usize> = (0..old.len()).filter(|&i| !same(i)).collect();
         let mut hunks: Vec<(usize, usize)> = Vec::new();
-        for &i in &changed {
-            let (from, to) = (i.saturating_sub(CONTEXT), (i + CONTEXT + 1).min(old.len()));
+        for i in (0..old.len()).filter(|&i| !same(i)) {
             match hunks.last_mut() {
-                Some(last) if from <= last.1 => last.1 = to,
-                _ => hunks.push((from, to)),
+                Some(last) if i == last.1 => last.1 = i + 1,
+                _ => hunks.push((i, i + 1)),
             }
         }
         let name = path.display();
@@ -122,26 +118,13 @@ impl Change {
             let gone = |range: std::ops::Range<usize>| {
                 self.removed.iter().filter(|&i| range.contains(i)).count()
             };
+            let added = size - gone(from..to);
+            // An empty side starts at the line before it.
+            let start = from - gone(0..from) + usize::from(added > 0);
             // Writing into a `String` cannot fail.
-            let _ = writeln!(
-                out,
-                "@@ -{},{size} +{},{} @@",
-                from + 1,
-                from + 1 - gone(0..from),
-                size - gone(from..to)
-            );
-            let mut at = from;
-            while at < to {
-                if same(at) {
-                    line(&mut out, ' ', old.get(at));
-                    at += 1;
-                    continue;
-                }
-                let end = (at..to).find(|&i| same(i)).unwrap_or(to);
-                (at..end).for_each(|i| line(&mut out, '-', old.get(i)));
-                (at..end).for_each(|i| line(&mut out, '+', new.get(i).and_then(Option::as_ref)));
-                at = end;
-            }
+            let _ = writeln!(out, "@@ -{},{size} +{start},{added} @@", from + 1);
+            (from..to).for_each(|i| line(&mut out, '-', old.get(i)));
+            (from..to).for_each(|i| line(&mut out, '+', new.get(i).and_then(Option::as_ref)));
         }
         out
     }

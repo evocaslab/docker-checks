@@ -338,17 +338,24 @@ impl Model {
             if !service.runnable {
                 say("has neither `image` nor `build`".to_owned());
             }
-            let needed = service
+            // A name with a variable is not known without interpolation. No name is quoted: it is a value.
+            let missing =
+                |target: &String| !target.contains('$') && !self.services.contains_key(target);
+            let depended = service
                 .depends_on
                 .iter()
                 .map(|(target, _)| target)
-                .filter(|target| !service.optional.contains(*target))
-                .chain(service.network_of.as_ref());
-            // A name with a variable is not known without interpolation.
-            for target in needed.filter(|target| !target.contains('$')) {
-                if !self.services.contains_key(target) {
+                .filter(|target| !service.optional.contains(*target));
+            for (key, gone) in [
+                ("depends_on", depended.filter(|t| missing(t)).count()),
+                (
+                    "network_mode",
+                    service.network_of.iter().filter(|t| missing(t)).count(),
+                ),
+            ] {
+                for _ in 0..gone {
                     say(format!(
-                        "needs the service `{target}`, which is not declared or is in a profile that is off"
+                        "names a service under `{key}` that is not declared or is in a profile that is off"
                     ));
                 }
             }
@@ -361,7 +368,9 @@ impl Model {
                 for target in used {
                     let known = declared.contains(target) || target.contains('$');
                     if !(known || kind == "network" && target == "default") {
-                        say(format!("uses the {kind} `{target}`, which is not declared"));
+                        say(format!(
+                            "names a {kind} under `{kind}s` that is not declared"
+                        ));
                     }
                 }
             }
@@ -403,8 +412,8 @@ mod tests {
             .map(|b| b.1)
             .collect();
         assert_eq!(broken.len(), 6, "{broken:#?}");
-        assert!(broken.iter().any(|b| b.contains("service `db`")));
-        assert!(broken.iter().any(|b| b.contains("volume `ww`")));
+        assert!(broken.iter().any(|b| b.contains("under `depends_on`")));
+        assert!(broken.iter().any(|b| b.contains("under `volumes`")));
         assert_eq!(model.active(&["*".to_owned()]).broken_references().len(), 5);
     }
 }

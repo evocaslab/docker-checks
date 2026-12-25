@@ -257,17 +257,14 @@ fn diff_prints_the_safe_fixes_and_writes_nothing() {
     assert_eq!(code, 1, "{err}");
     assert_eq!(after, CACHE);
     assert!(
-        out.starts_with("--- Dockerfile\n+++ Dockerfile\n@@ -1,5 +1,5 @@\n FROM scratch\r\n"),
+        out.starts_with("--- Dockerfile\n+++ Dockerfile\n@@ -3,1 +3,1 @@\n-RUN "),
         "{out}"
     );
     assert!(
         out.contains("+RUN --mount=type=cache,target=/app/target,sharing=locked \\\r\n"),
         "{out}"
     );
-    assert!(
-        out.contains("\n USER 1\n\\ No newline at end of file\n"),
-        "{out}"
-    );
+    assert!(!out.contains("USER"), "no context: {out}");
     assert!(err.contains("build-cargo-target-id"), "{err}");
 }
 

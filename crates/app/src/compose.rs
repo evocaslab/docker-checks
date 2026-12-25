@@ -35,37 +35,77 @@ pub struct Combination {
     files: Vec<PathBuf>,
     /// The profiles that are on; `None` checks with none and with all.
     profiles: Option<Vec<String>>,
-    /// The config names it, so its files are meant to stand together.
-    declared: bool,
+    /// Its position in the config, which names it: so its files are meant to stand together.
+    declared: Option<usize>,
+}
+
+/// A path as it may be printed: a URL without its user, query and fragment.
+fn shown(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return path.to_owned();
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (authority, tail) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    PathBuf::from(format!("{scheme}://{host}{tail}"))
 }
 
 impl Combination {
-    /// As it is typed to Compose.
-    fn name(&self, profiles: &[String]) -> String {
-        let files = self.files.iter().map(|f| format!("-f {}", f.display()));
-        let profiles = profiles.iter().map(|p| format!("--profile {p}"));
-        files.chain(profiles).collect::<Vec<_>>().join(" ")
+    /// What a message calls it. Nothing from the config or from `--profile` is repeated.
+    fn name(&self) -> String {
+        if let Some(position) = self.declared {
+            return format!("combination {position} of `rules.compose-config`");
+        }
+        let files = self
+            .files
+            .iter()
+            .map(|f| format!("-f {}", shown(f).display()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let profiles = if self.profiles.is_some() {
+            " with the named profiles"
+        } else {
+            ""
+        };
+        format!("`{files}`{profiles}")
+    }
+
+    /// The command that shows why it does not parse.
+    fn command(&self) -> String {
+        if self.declared.is_some() {
+            return "`docker compose config --no-interpolate` with its files".to_owned();
+        }
+        let files = self
+            .files
+            .iter()
+            .map(|f| format!("-f {}", shown(f).display()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!("`docker compose {files} config --no-interpolate`")
     }
 }
 
-/// `-f a -f b --profile p`, one entry of the option `combinations`.
-fn declared(text: &str) -> anyhow::Result<Combination> {
+/// `-f a -f b --profile p`, the entry at `position` of the option `combinations`.
+fn declared(position: usize, text: &str) -> anyhow::Result<Combination> {
     let (mut files, mut profiles) = (Vec::new(), Vec::new());
     let mut words = text.split_whitespace();
     while let Some(flag) = words.next() {
         match (flag, words.next()) {
             ("-f", Some(file)) => files.push(PathBuf::from(file)),
             ("--profile", Some(profile)) => profiles.push(profile.to_owned()),
-            _ => bail!("combination `{text}`: write it as `-f FILE... [--profile NAME]...`"),
+            _ => bail!(
+                "combination {position} of `rules.compose-config`: write it as `-f FILE... [--profile NAME]...`"
+            ),
         }
     }
     if files.is_empty() {
-        bail!("combination `{text}` names no file");
+        bail!("combination {position} of `rules.compose-config` names no file");
     }
     Ok(Combination {
         files,
         profiles: Some(profiles),
-        declared: true,
+        declared: Some(position),
     })
 }
 
@@ -93,7 +133,11 @@ pub fn combinations(
 ) -> anyhow::Result<Vec<Combination>> {
     let named = policy.option(CONFIG, "combinations");
     if files.is_empty() && profiles.is_empty() && !named.is_empty() {
-        return named.iter().map(|text| declared(text)).collect();
+        return named
+            .iter()
+            .enumerate()
+            .map(|(index, text)| declared(index + 1, text))
+            .collect();
     }
     let files = if files.is_empty() { defaults() } else { files };
     if files.is_empty() {
@@ -103,7 +147,7 @@ pub fn combinations(
     Ok(vec![Combination {
         files,
         profiles,
-        declared: false,
+        declared: None,
     }])
 }
 
@@ -240,6 +284,15 @@ fn regular(path: &Path) -> io::Result<String> {
     std::fs::read_to_string(path)
 }
 
+const NOT_COMPOSE: &str = "no `services` and no `include`: not read as a Compose file";
+
+/// Whether any of the files looks like a Compose file. One that cannot be read is left to Compose.
+fn is_compose(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .any(|path| regular(path).map_or(true, |text| Source::read(&text).is_compose()))
+}
+
 /// A source file of any combination and what was found in it.
 struct File {
     path: PathBuf,
@@ -340,7 +393,7 @@ fn judge_model(
         .map_or_else(|| vec![Vec::new(), vec!["*".to_owned()]], |one| vec![one]);
     let widest = sets.last().map_or_default(|set| model.active(set));
     // A declared combination is meant to be whole; any other may be a fragment.
-    let fragments = if combination.declared {
+    let fragments = if combination.declared.is_some() {
         BTreeSet::new()
     } else {
         widest.fragments()
@@ -353,7 +406,7 @@ fn judge_model(
                     rule: CONFIG,
                     service,
                     place: Place::Service,
-                    detail: format!("{detail} (`{}`)", combination.name(profiles)),
+                    detail: format!("{detail} ({})", combination.name()),
                 });
             }
         }
@@ -412,18 +465,23 @@ pub fn run(
             files: &mut files,
             at,
         };
+        if !is_compose(&combination.files) {
+            members.unknown(&[CONFIG, OBSOLETE], NOT_COMPOSE);
+            members.unknown(&MODEL_RULES, NOT_COMPOSE);
+            continue;
+        }
         match ask(&combination.files, limit) {
             Answer::Model(model) => judge_model(&mut members, combination, &model, policy),
             Answer::Broken => {
-                let profiles = combination.profiles.clone().unwrap_or_default();
-                let name = combination.name(&profiles);
                 if let Some(file) = members
                     .at
                     .last()
                     .and_then(|index| members.files.get_mut(*index))
                 {
                     let detail = format!(
-                        "`{name}` does not parse; `docker compose {name} config --no-interpolate` says why"
+                        "{} does not parse; {} says why",
+                        combination.name(),
+                        combination.command()
                     );
                     file.add(CONFIG, None, detail);
                 }
@@ -447,7 +505,13 @@ fn finish(mut file: File, policy: &Policy, usage: &mut Usage) -> FileResult {
         Ok((source, _)) => (source.clone(), None),
         Err(error) => (Source::default(), Some(error.clone())),
     };
-    for version in &source.versions {
+    // Another tool's `version` in such a file says nothing about Compose.
+    let versions = if file.unknown.contains_key(OBSOLETE) {
+        &[][..]
+    } else {
+        &source.versions
+    };
+    for version in versions {
         file.add(
             OBSOLETE,
             Some(version.line),
@@ -478,7 +542,7 @@ fn finish(mut file: File, policy: &Policy, usage: &mut Usage) -> FileResult {
         .filter(|(rule, _)| policy.off(rule).is_none() && policy.outside(rule, &name).is_none())
         .collect();
     FileResult {
-        path: file.path,
+        path: shown(&file.path),
         unread,
         kind: Kind::Compose,
         items,
@@ -513,10 +577,11 @@ pub fn fix(path: &Path, policy: &Policy) -> Option<Change> {
     (!removed.is_empty()).then(|| Change::without(old, removed))
 }
 
-/// The files of all combinations, each once.
+/// The files of all Compose combinations, each once: the ones a fix may change.
 pub fn files(combinations: &[Combination]) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
-    for path in combinations.iter().flat_map(|c| &c.files) {
+    let compose = combinations.iter().filter(|c| is_compose(&c.files));
+    for path in compose.flat_map(|c| &c.files) {
         if !files.contains(path) {
             files.push(path.clone());
         }

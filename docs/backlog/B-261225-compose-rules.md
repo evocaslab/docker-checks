@@ -65,5 +65,6 @@ Known gaps:
 - A file that is only a fragment is `unknown` when checked alone; declare the combination it belongs to.
 - Docker still reads the `.env` of an included project.
 - Compose is run through `/bin/sh`, which kills its process group, so the tool runs on Unix only.
-- A literal `environment` value near the top of a file can show as context in `--diff`.
+- Names that are keys (services) and skip reasons are printed; values of a file or of the config are not
+  (`no_marked_value_is_printed_by_any_rule`). A `version` that is not a number is reported and not removed.
 - Values that variables would give are not checked.

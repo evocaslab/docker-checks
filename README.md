@@ -113,6 +113,9 @@ docker-checks check --diff Dockerfile  # show the safe fixes as a patch, write n
 docker-checks check --fix Dockerfile   # write them, then check the result
 ```
 
+The patch has no context lines, so that no other line of the file is printed: apply it with
+`git apply --unidiff-zero -p0`.
+
 A fix is applied only when the built image behaves the same; `rules` and `explain` show each rule's `fix: safe`,
 `unsafe` or `none`. Everything else in the file (comments, continuations, heredocs, line ends) stays byte for byte,
 and a skipped finding or a rule that is off is never fixed.

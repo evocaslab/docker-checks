@@ -157,38 +157,48 @@ fn shared_ports(services: &BTreeMap<String, Service>, options: Options<'_>) -> V
     found
 }
 
+/// The variable after a `$`: its name, the operator with its text, and what follows. `None` when a brace stays
+/// open.
+fn variable(after: &str) -> Option<(&str, &str, &str)> {
+    let name_end = |text: &str| {
+        text.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(text.len())
+    };
+    let Some(body) = after.strip_prefix('{') else {
+        let (name, tail) = after.split_at(name_end(after));
+        return Some((name, "", tail));
+    };
+    let mut depth = 1_usize;
+    let (end, _) = body.char_indices().find(|&(_, c)| {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0
+    })?;
+    let (inside, tail) = body.split_at(end);
+    let (name, operator) = inside.split_at(name_end(inside));
+    Some((name, operator, tail.strip_prefix('}').unwrap_or(tail)))
+}
+
 /// The text with every variable replaced by its default, or by nothing.
 fn with_defaults(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('$') {
         out.push_str(before);
-        let Some(body) = after.strip_prefix('{') else {
-            rest = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
-            continue;
-        };
-        let mut depth = 1_usize;
-        let end = body.char_indices().find(|&(_, c)| {
-            match c {
-                '{' => depth += 1,
-                '}' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-            depth == 0
-        });
-        let Some((end, _)) = end else {
+        let Some((_, operator, tail)) = variable(after) else {
             rest = after;
             continue;
         };
-        let (inside, tail) = body.split_at(end);
-        let operator = inside.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
         if let Some(default) = operator
             .strip_prefix(":-")
             .or_else(|| operator.strip_prefix('-'))
         {
             out.push_str(&with_defaults(default));
         }
-        rest = tail.strip_prefix('}').unwrap_or(tail);
+        rest = tail;
     }
     out.push_str(rest);
     out
@@ -229,6 +239,11 @@ fn ready(services: &BTreeMap<String, Service>, options: Options<'_>) -> Vec<Foun
                 continue;
             }
             if condition != "service_healthy" {
+                // Any other text is a value of the file, which is not repeated.
+                let condition = ["service_started", "service_completed_successfully"]
+                    .into_iter()
+                    .find(|known| known == condition)
+                    .unwrap_or("another condition");
                 found.push(Found {
                     rule: READY,
                     service: name.clone(),
