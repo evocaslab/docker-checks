@@ -5,7 +5,7 @@
   <img alt="docker-checks logo" src="brand/generated/wordmark.svg" height="56">
 </picture>
 
-**One report: Dockerfile rules, BuildKit checks and hadolint.**
+**One report: Dockerfile rules, BuildKit checks and hadolint. Compose rules too.**
 
 `docker-checks` reads Dockerfiles and reports what would make the image larger, slower to build or less safe. It adds
 two kinds of rules of its own (the runtime stage, and build caching and pinning) to the findings of
@@ -46,6 +46,37 @@ one is named in the output and the exit code is not 0. `--no-buildx` and `--no-h
 
 `--json` prints one `check-result/1` record per line, the format of
 [OmmaScore](https://github.com/evocaslab/ommascore).
+
+## Compose files
+
+```bash
+docker-checks compose                                   # compose.yaml and its override
+docker-checks compose compose.yaml compose.prod.yaml --profile worker
+```
+
+The rules look at the merged model of `docker compose config`, so the Compose plugin is needed (no daemon). Without it
+every rule on the model is `unknown` and the exit code is 2. Compose is run with `--no-interpolate
+--no-env-resolution --env-file /dev/null`: no value from `.env` or an `env_file` is read into the model, variables stay
+as written, and Compose's error messages are redacted. So the check reads the structure; it does not check the values
+that variables would give.
+
+Declare the combinations you run, and they are all checked:
+
+```toml
+[rules.compose-config]
+options = { combinations = ["-f compose.yaml", "-f compose.yaml -f compose.prod.yaml --profile worker"] }
+```
+
+Without a declaration and without `--profile`, the files are checked with no profile and with all of them. A skip is a
+comment above the service or key: `# docker-checks: ignore=compose-limits <reason>`.
+
+| Id | Finds |
+| --- | --- |
+| `compose-config` | a combination that does not parse, or names something that is not there |
+| `compose-merge-ports` | an override that added to `ports` where it meant to replace (`!override`) |
+| `compose-limits` | a long-running service without memory and process limits or a log size cap |
+| `compose-ready` | waiting for a database without `service_healthy`, or a database without a health check |
+| `compose-obsolete` | the `version` key (safe fix: `--fix` removes it) |
 
 ## Rules
 
@@ -149,6 +180,7 @@ With [prek](https://github.com/j178/prek):
   hooks:
     - id: docker-checks       # its own rules only
     # - id: docker-checks-all # with docker build --check and hadolint
+    # - id: docker-checks-compose # the Compose files; needs docker compose
 ```
 
 ## Use with AI agents

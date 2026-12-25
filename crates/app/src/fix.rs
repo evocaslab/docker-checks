@@ -16,6 +16,8 @@ pub struct Change {
     pub new: String,
     /// How many findings the fixes are for.
     pub count: usize,
+    /// The 0-based lines of `old` that are gone in `new`; other fixes keep the number of lines.
+    removed: Vec<usize>,
 }
 
 /// The safe fixes for the findings of `path` that the policy keeps. `None` when there is nothing to change,
@@ -31,7 +33,12 @@ pub fn of(path: &Path, policy: &Policy) -> Option<Change> {
         &mut Usage::default(),
     );
     let (new, count) = found.fixed(&old, &judged.kept);
-    (count > 0).then_some(Change { old, new, count })
+    (count > 0).then_some(Change {
+        old,
+        new,
+        count,
+        removed: Vec::new(),
+    })
 }
 
 /// The name of the project in new cache ids: the subject, else the directory of the file.
@@ -47,6 +54,23 @@ pub fn project(path: &Path, subject: Option<&str>) -> String {
 }
 
 impl Change {
+    /// The change that takes the 0-based lines `removed` out of `old`.
+    pub fn without(old: String, removed: Vec<usize>) -> Self {
+        let new = old
+            .split_inclusive('\n')
+            .enumerate()
+            .filter(|(index, _)| !removed.contains(index))
+            .map(|(_, line)| line)
+            .collect();
+        let count = removed.len();
+        Self {
+            old,
+            new,
+            count,
+            removed,
+        }
+    }
+
     /// Replace the file in one step: a new file beside it, synced, then renamed over it. The mode stays, and a
     /// symlink keeps pointing at the file that is replaced.
     pub fn write(&self, path: &Path) -> io::Result<()> {
@@ -67,13 +91,22 @@ impl Change {
         Ok(())
     }
 
-    /// A unified diff. A fix changes lines and never adds or removes one.
+    /// A unified diff. A fix changes lines or removes whole ones, and never adds one.
     pub fn diff(&self, path: &Path) -> String {
         let old: Vec<&str> = self.old.split_inclusive('\n').collect();
-        let new: Vec<&str> = self.new.split_inclusive('\n').collect();
-        let changed: Vec<usize> = (0..old.len())
-            .filter(|&i| old.get(i) != new.get(i))
+        let mut kept = self.new.split_inclusive('\n');
+        // The new line for each old one; none for a removed line.
+        let new: Vec<Option<&str>> = (0..old.len())
+            .map(|i| {
+                if self.removed.contains(&i) {
+                    None
+                } else {
+                    kept.next()
+                }
+            })
             .collect();
+        let same = |i: usize| old.get(i).copied() == new.get(i).copied().flatten();
+        let changed: Vec<usize> = (0..old.len()).filter(|&i| !same(i)).collect();
         let mut hunks: Vec<(usize, usize)> = Vec::new();
         for &i in &changed {
             let (from, to) = (i.saturating_sub(CONTEXT), (i + CONTEXT + 1).min(old.len()));
@@ -86,11 +119,19 @@ impl Change {
         let mut out = format!("--- {name}\n+++ {name}\n");
         for (from, to) in hunks {
             let size = to - from;
+            let gone = |range: std::ops::Range<usize>| {
+                self.removed.iter().filter(|&i| range.contains(i)).count()
+            };
             // Writing into a `String` cannot fail.
-            let _ = writeln!(out, "@@ -{0},{size} +{0},{size} @@", from + 1);
+            let _ = writeln!(
+                out,
+                "@@ -{},{size} +{},{} @@",
+                from + 1,
+                from + 1 - gone(0..from),
+                size - gone(from..to)
+            );
             let mut at = from;
             while at < to {
-                let same = |i: usize| old.get(i) == new.get(i);
                 if same(at) {
                     line(&mut out, ' ', old.get(at));
                     at += 1;
@@ -98,7 +139,7 @@ impl Change {
                 }
                 let end = (at..to).find(|&i| same(i)).unwrap_or(to);
                 (at..end).for_each(|i| line(&mut out, '-', old.get(i)));
-                (at..end).for_each(|i| line(&mut out, '+', new.get(i)));
+                (at..end).for_each(|i| line(&mut out, '+', new.get(i).and_then(Option::as_ref)));
                 at = end;
             }
         }

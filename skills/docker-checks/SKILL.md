@@ -1,7 +1,7 @@
 ---
 name: docker-checks
 description: Check a Dockerfile for runtime image, build cache and pinning problems, with docker build --check and
-  hadolint in the same report. Use after writing or changing a Dockerfile.
+  hadolint in the same report; Compose files as merged. Use after writing or changing a Dockerfile or a Compose file.
 license: MIT OR Apache-2.0
 ---
 
@@ -9,6 +9,7 @@ license: MIT OR Apache-2.0
 
 ```bash
 docker-checks check path/to/Dockerfile
+docker-checks compose [compose.yaml compose.prod.yaml] [--profile NAME]
 ```
 
 - Each finding is `file:line: rule detail; fix: ...`. Fix the cause.

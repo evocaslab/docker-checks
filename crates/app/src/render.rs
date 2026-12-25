@@ -3,12 +3,12 @@
 use std::fmt::Write;
 
 use docker_checks_core::policy::{Origin, SKIP_NO_REASON, SKIP_UNUSED, Skip};
-use docker_checks_core::{Rule, entry};
+use docker_checks_core::{Rule, compose, entry};
 use ommascore_core::is_calendar_date;
 use ommascore_core::record::{CheckResult, Outcome, Part, PartKind, Suppression};
 
 use crate::external::Tool;
-use crate::findings::{FileResult, Item, Run, Status};
+use crate::findings::{FileResult, Item, Kind, Run, Status};
 
 const CHECKER: &str = concat!("docker-checks ", env!("CARGO_PKG_VERSION"));
 /// The weight of a record about a tool as a whole.
@@ -38,7 +38,7 @@ pub fn text(run: &Run) -> String {
     let mut checked = 0_usize;
     for file in &run.files {
         let path = file.path.display();
-        checked += usize::from(file.dockerfile);
+        checked += usize::from(file.kind != Kind::Settings);
         if let Some(error) = &file.unread {
             unchecked += 1;
             say!(out, "{path}: not checked: {error}");
@@ -65,6 +65,10 @@ pub fn text(run: &Run) -> String {
                 item.detail.lines().collect::<Vec<_>>().join(" "),
                 fix_suffix(item)
             );
+        }
+        for (rule, why) in &file.unknown {
+            unchecked += 1;
+            say!(out, "{path}: {rule} unknown: {why}");
         }
         for (tool, status) in &file.external {
             let why = match status {
@@ -190,14 +194,19 @@ impl Records<'_> {
             )
             .collect();
         let has = |rule: &str| found.iter().any(|record| record.check == rule);
-        if file.dockerfile && file.unread.is_none() {
+        if file.kind != Kind::Settings && file.unread.is_none() {
             let path = file.path.to_string_lossy();
-            let ids = Rule::ALL
-                .iter()
-                .map(|rule| rule.id())
-                .chain([SKIP_NO_REASON, SKIP_UNUSED]);
-            for id in ids {
+            let rules: Vec<&str> = if file.kind == Kind::Compose {
+                compose::RULES.to_vec()
+            } else {
+                Rule::ALL.iter().map(|rule| rule.id()).collect()
+            };
+            for id in rules.into_iter().chain([SKIP_NO_REASON, SKIP_UNUSED]) {
                 let weight = entry(id).map_or(TOOL_WEIGHT, |e| e.weight);
+                if let Some((_, why)) = file.unknown.iter().find(|(rule, _)| *rule == id) {
+                    self.push(file, id, Outcome::Unknown, weight, Some(why.clone()));
+                    continue;
+                }
                 if has(id) || self.run.policy.off(id).is_some() {
                     continue;
                 }
@@ -212,20 +221,20 @@ impl Records<'_> {
         }
         if let Some(error) = &file.unread {
             let evidence = Some(error.clone());
-            self.push(
-                file,
-                "dockerfile-rules",
-                Outcome::Error,
-                TOOL_WEIGHT,
-                evidence,
-            );
+            let check = if file.kind == Kind::Compose {
+                "compose-rules"
+            } else {
+                "dockerfile-rules"
+            };
+            self.push(file, check, Outcome::Error, TOOL_WEIGHT, evidence);
         }
         self.out.extend(found);
-        if file.dockerfile {
+        if file.kind != Kind::Settings {
             let off: Vec<(String, String)> = self
                 .run
                 .policy
                 .turned_off()
+                .filter(|(rule, _)| rule.starts_with("compose-") == (file.kind == Kind::Compose))
                 .map(|(rule, reason)| (rule.to_owned(), format!("off: {reason}")))
                 .collect();
             for (rule, evidence) in off {
@@ -236,7 +245,7 @@ impl Records<'_> {
     }
 
     fn external_tools(&mut self, file: &FileResult) {
-        if !file.dockerfile {
+        if file.kind != Kind::Dockerfile {
             return;
         }
         for tool in Tool::ALL {

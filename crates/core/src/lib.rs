@@ -1,5 +1,7 @@
-//! `docker-checks-core`: read a Dockerfile and check it against the rules. No IO: text in, findings out.
+//! `docker-checks-core`: read a Dockerfile or a Compose model and check it against the rules. No IO: text in,
+//! findings out.
 
+pub mod compose;
 mod parse;
 pub mod policy;
 mod rules;

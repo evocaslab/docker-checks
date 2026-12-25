@@ -11,3 +11,10 @@
   entry: docker-checks check
   language: rust
   files: *dockerfiles
+- id: docker-checks-compose
+  name: docker-checks for Compose
+  description: Check the declared Compose combinations, else compose.yaml and its override; needs docker compose.
+  entry: docker-checks compose
+  language: rust
+  pass_filenames: false
+  files: '(^|/)(docker-)?compose[^/]*\.ya?ml$|(^|/)docker-checks\.toml$'

@@ -1,0 +1,11 @@
+services:
+  web:
+    image: example.com/app:1
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+          pids: 50
+    logging:
+      options:
+        max-size: 10m

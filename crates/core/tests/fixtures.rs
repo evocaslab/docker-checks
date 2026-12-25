@@ -36,6 +36,11 @@ fn every_catalogue_example_behaves_as_it_says() {
     }
     for item in &CATALOGUE {
         assert_eq!(entry(item.id), Some(item), "ids are unique");
+        assert!(item.weight > 0 && item.weight <= 100, "{}", item.id);
+        // Compose examples need Compose: `crates/app/tests/compose.rs` runs them.
+        if item.id.starts_with("compose-") {
+            continue;
+        }
         let bad = broken(item.bad).unwrap();
         assert!(
             bad.contains(&item.id),
@@ -44,7 +49,6 @@ fn every_catalogue_example_behaves_as_it_says() {
         );
         let good = broken(item.good).unwrap();
         assert!(good.is_empty(), "{}: good example gives {good:?}", item.id);
-        assert!(item.weight > 0 && item.weight <= 100, "{}", item.id);
     }
 }
 

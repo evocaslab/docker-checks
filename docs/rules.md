@@ -279,6 +279,211 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 Fix: First run `rm -f /etc/apt/apt.conf.d/docker-clean`.
 
+## compose-config
+
+**every combination parses** (weight 70, basis: [source](https://docs.docker.com/reference/compose-file/profiles/), auto-fix: none, since 0.1.0, options: `combinations`)
+
+A declared combination of Compose files and profiles does not parse, or a service in it names a service, network, volume, secret or config that is not there.
+
+A combination nobody runs every day breaks unnoticed until the day it is needed.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    depends_on: [cache]
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    depends_on: [cache]
+  cache:
+    image: example.com/cache:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Fix: Declare what is named, or give both services the same profile.
+
+## compose-merge-ports
+
+**an override that adds a port** (weight 60, basis: [source](https://docs.docker.com/reference/compose-file/merge/), auto-fix: none, since 0.1.0)
+
+In the merged model one host port is published twice, or a port stays open on all addresses beside a narrower entry from another file.
+
+An override adds to `ports`; it replaces the list only with `!override`.
+
+Raises it:
+
+```yaml
+# file: compose.yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    ports: ["8080:80"]
+# file: compose.override.yaml
+services:
+  web:
+    ports: ["127.0.0.1:8080:80"]
+```
+
+Does not:
+
+```yaml
+# file: compose.yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    ports: ["8080:80"]
+# file: compose.override.yaml
+services:
+  web:
+    ports: !override ["127.0.0.1:8080:80"]
+```
+
+Fix: Write `ports: !override` in the override, or remove the entry from the base file.
+
+## compose-limits
+
+**limits for long-running services** (weight 40, basis: [source](https://docs.docker.com/engine/logging/drivers/json-file/), auto-fix: none, since 0.1.0, options: `one-shot`)
+
+A service that keeps running has no memory limit, no process limit or no cap on its log size.
+
+One leaking or forking service, or one growing log, takes the whole host with it.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Fix: Set `mem_limit`, `pids_limit` and `logging` with the `local` driver or `max-size`; name a job that runs once with `restart: "no"` or the option `one-shot`.
+
+## compose-ready
+
+**wait for a ready database** (weight 50, basis: [source](https://docs.docker.com/compose/how-tos/startup-order/), auto-fix: none, since 0.1.0, options: `databases`)
+
+A service depends on a database without `condition: service_healthy`, or that database has no health check in the model.
+
+A started database does not accept connections yet.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    depends_on: [db]
+  db:
+    image: postgres:17
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:17
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    healthcheck:
+      test: ["CMD", "pg_isready"]
+```
+
+Fix: Give the database a `healthcheck` and depend on it with `condition: service_healthy`.
+
+## compose-obsolete
+
+**no ignored keys** (weight 30, basis: [source](https://docs.docker.com/reference/compose-file/version-and-name/), auto-fix: safe, since 0.1.0)
+
+A Compose file has the top-level `version` key.
+
+Compose ignores it and warns, and it suggests that it picks the file format.
+
+Raises it:
+
+```yaml
+version: "3.8"
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Fix: Remove the line.
+
 ## skip-no-reason
 
 **a skip needs a reason** (weight 50, basis: judgment, auto-fix: none, since 0.1.0)

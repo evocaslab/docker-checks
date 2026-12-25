@@ -13,6 +13,7 @@ The code map is in [ARCHITECTURE.md](../ARCHITECTURE.md); the commands are in th
 | US-4 | get records a score can be computed from | CI job | built |
 | US-5 | read why a rule exists and change it for one repository | developer | built |
 | US-6 | fix what can be fixed without changing behaviour | developer | built |
+| US-7 | see the mistakes that only the merged Compose files show | developer | built |
 
 ## US-1: stop a bad Dockerfile from landing
 
@@ -118,4 +119,22 @@ accept:
     test: fix_leaves_skipped_and_unsafe_findings
 proof:
   cmd: docker-checks check --diff
+```
+
+## US-7: see the mistakes that only the merged Compose files show
+
+```yaml
+schema: 1
+id: US-7
+actor: developer
+goal: see the mistakes that only the merged Compose files show
+why: so that an override or a profile does not break or open a service unnoticed
+status: built
+accept:
+  - gwt: "Given an override that adds a port, when I run `docker-checks compose`, then it names the file and line."
+    test: every_compose_rule_has_passing_and_failing_fixtures_that_hold
+  - gwt: "Given no Docker Compose, when I run it, then the model rules are unknown and the exit code is 2."
+    test: without_docker_the_model_rules_are_unknown
+proof:
+  cmd: docker-checks compose
 ```
