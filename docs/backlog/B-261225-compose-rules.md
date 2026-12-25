@@ -53,4 +53,12 @@ none
 
 ## Progress
 
-Slice 1 in work on branch `claude/compose-rules`.
+Slice 1 is on branch `claude/compose-rules` (draft PR 5).
+
+Known gaps:
+
+- A combination is checked with all its profiles on when none is declared, so a service that a file turns off
+  with a profile (to mean "never") is still held to `compose-limits`. A declared combination avoids it.
+- A file that is only a fragment (it gets its images from another file) is reported when checked alone; declare
+  the combination it belongs to.
+- Values that variables would give are not checked.

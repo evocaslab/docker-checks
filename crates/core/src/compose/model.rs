@@ -363,7 +363,7 @@ mod tests {
     fn profiles_pick_services_and_references_must_resolve() {
         let json = br#"{"services":{
             "web":{"build":{},"networks":{"nope":null,"default":null},"secrets":[{"source":"s"}],
-                   "volumes":[{"target":"v:/x","type":"volume"},{"source":"w:/z","target":"ro","type":"bind"},
+                   "volumes":[{"target":"vv:/x","type":"volume"},{"source":"ww:/z","target":"ro","type":"bind"},
                               {"target":"/anon","type":"volume"},{"source":"${D}","target":"/y","type":"volume"}],
                    "depends_on":{"db":{},"gone":{"required":false}}},
             "db":{"image":"n","profiles":["a"]},
@@ -378,7 +378,7 @@ mod tests {
             .collect();
         assert_eq!(broken.len(), 6, "{broken:#?}");
         assert!(broken.iter().any(|b| b.contains("service `db`")));
-        assert!(broken.iter().any(|b| b.contains("volume `w`")));
+        assert!(broken.iter().any(|b| b.contains("volume `ww`")));
         assert_eq!(model.active(&["*".to_owned()]).broken_references().len(), 5);
     }
 }

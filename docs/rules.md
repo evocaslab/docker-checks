@@ -319,7 +319,7 @@ services:
       driver: local
 ```
 
-Fix: Declare what is named, or give both services the same profile.
+Fix: Fix what the message names: declare it, or give both services the same profile.
 
 ## compose-merge-ports
 

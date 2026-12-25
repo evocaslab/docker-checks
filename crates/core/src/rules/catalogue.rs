@@ -262,7 +262,7 @@ pub static CATALOGUE: [Entry; 18] = [
             "    depends_on: [cache]\n  cache:\n    image: example.com/cache:1\n",
             limits!()
         ),
-        fix: "Declare what is named, or give both services the same profile.",
+        fix: "Fix what the message names: declare it, or give both services the same profile.",
         autofix: Autofix::No,
         weight: 70,
         basis: Basis::Sourced("https://docs.docker.com/reference/compose-file/profiles/"),

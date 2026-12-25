@@ -1,8 +1,16 @@
 //! Compose's error messages can quote the text they could not read, an env file line included.
 
 /// Words after which a quoted text is the name of a thing, not its content.
-const NAMES: [&str; 6] = [
-    "service", "network", "volume", "secret", "config", "profile",
+const NAMES: [&str; 9] = [
+    "service",
+    "network",
+    "volume",
+    "secret",
+    "config",
+    "profile",
+    "properties",
+    "property",
+    "key",
 ];
 const LONGEST: usize = 200;
 
