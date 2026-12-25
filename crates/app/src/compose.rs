@@ -20,6 +20,7 @@ use docker_checks_core::compose::{
 use docker_checks_core::entry;
 use docker_checks_core::policy::{Policy, Usage};
 
+use crate::external::Tool;
 use crate::findings::{FileResult, Item, Kind};
 use crate::fix::Change;
 
@@ -533,8 +534,13 @@ fn finish(mut file: File, policy: &Policy, usage: &mut Usage) -> FileResult {
     let name = file.path.to_string_lossy().into_owned();
     let unknown = &file.unknown;
     let ran = |rule: &str| {
+        // the tools of a Dockerfile never run here, so a skip of theirs is not judged
+        let of_tool = rule
+            .split_once('/')
+            .is_some_and(|(source, _)| Tool::ALL.iter().any(|tool| tool.name() == source));
         // a name that is no rule counts as judged, so a skip of it is reported as unused
-        unread.is_none()
+        !of_tool
+            && unread.is_none()
             && (entry(rule).is_none() || rule.starts_with("compose-"))
             && !unknown.contains_key(rule)
     };

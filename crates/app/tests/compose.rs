@@ -686,3 +686,19 @@ fn compose_is_not_asked_about_a_file_that_cannot_be_read() {
         .collect();
     assert_eq!(failed, Vec::<String>::new(), "{}", ran.out);
 }
+
+#[test]
+fn a_skip_of_a_dockerfile_tool_is_not_judged_on_compose() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "[[skip]]\nrule = \"hadolint/DL3008\"\npath = \"**\"\nreason = \"x\"\n\
+                  [[skip]]\nrule = \"buildkit/JSONArgsRecommended\"\npath = \"**\"\nreason = \"x\"\n";
+    write(
+        dir.path(),
+        &[("compose.yaml", WEB), ("docker-checks.toml", config)],
+    );
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    let unused = records(&ran.out)
+        .into_iter()
+        .any(|r| r.check == "skip-unused" && r.outcome == Outcome::Fail);
+    assert!(!unused, "{}", ran.out);
+}

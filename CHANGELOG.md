@@ -5,7 +5,8 @@
 Rules that report more than before:
 
 - `runtime-install` sees an install with options between the manager and its verb (`apk --no-cache add`).
-- `runtime-healthcheck` reports every shell-form `HEALTHCHECK CMD` in a minimal image, and follows a stage name.
+- `runtime-healthcheck` reports every shell-form `HEALTHCHECK CMD` on `scratch` and distroless without a `debug`
+  tag, sees `ash`, `dash`, `busybox` and a program behind `timeout`, and follows a stage name.
 - `runtime-base` no longer takes an image that only starts with `scratch` for `scratch`.
 - `RUN <<\EOF` is read as a heredoc, so its body is judged.
 - `skip-unused` reports a skip comment that names no rule.
@@ -13,7 +14,8 @@ Rules that report more than before:
 
 Other fixes:
 
-- `check` exits 2 for a path that is not a regular file; it passed without the other tools before.
+- `check` exits 2 for a path that is not a regular file, so `check /dev/stdin` and `check <(...)` do too; they
+  passed without the other tools before.
 - `runtime-base` and `runtime-root` follow stage names, inherited `USER` and `ARG` defaults in `FROM`.
 - `runtime-healthcheck` no longer reads the arguments of an exec form as programs.
 - `${VAR:-x}`, `${VAR-x}`, `${VAR:+x}` and `${VAR+x}` are expanded as Docker expands them.

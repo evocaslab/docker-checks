@@ -16,8 +16,13 @@ static MINIMAL: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^(scratch$|gcr\.io/distroless/|cgr\.dev/|dhi\.io/)").ok());
 static INSTALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
     // options may stand between the manager and its verb, some with a value of their own
-    Regex::new(r"\b(apt-get|apt|apk|dnf|yum)(\s+(-[otX]\s+\S+|-[^\s;&|]*))*\s+(install|add)\b").ok()
+    Regex::new(
+        r"\b(apt-get|apt|apk|dnf|yum)([ \t]+((-[otX]|--(repository|root|installroot|releasever))[ \t]+\S+|-[^\s;&|]*))*[ \t]+(install|add)\b",
+    )
+    .ok()
 });
+static SHELL_HEALTH: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"\b(curl|wget|sh|bash)\b").ok());
 static URL: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"https?://").ok());
 
 fn matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> bool {
@@ -44,8 +49,42 @@ pub(super) fn shell_bodies(instruction: &Instruction) -> Vec<&str> {
         .collect()
 }
 
-/// True for a `HEALTHCHECK` that needs a shell, curl or wget. The shell form always does.
-fn health_needs_tools(instruction: &Instruction) -> bool {
+/// True for an image that has no shell: `scratch`, and distroless unless its tag says `debug`.
+fn has_no_shell(image: &str) -> bool {
+    let name = image.split('@').next().unwrap_or_default();
+    let tag = name
+        .rsplit_once(':')
+        .map(|(_, tag)| tag)
+        .filter(|tag| !tag.contains('/'));
+    image == "scratch"
+        || (image.starts_with("gcr.io/distroless/") && !tag.is_some_and(|t| t.contains("debug")))
+}
+
+/// The program an exec form runs, behind `env` and `timeout`.
+fn program(words: &[String]) -> Option<&str> {
+    let mut words = words.iter().map(String::as_str);
+    let mut word = words.next();
+    loop {
+        match word?.rsplit('/').next()? {
+            "env" => word = words.find(|w| !w.starts_with('-') && !w.contains('=')),
+            "timeout" => {
+                let mut next = words.next()?;
+                while next.starts_with('-') {
+                    if matches!(next, "-s" | "-k" | "--signal" | "--kill-after") {
+                        let _ = words.next();
+                    }
+                    next = words.next()?;
+                }
+                // `next` is the duration
+                word = words.next();
+            }
+            name => return Some(name),
+        }
+    }
+}
+
+/// True for a `HEALTHCHECK` that needs a shell, curl or wget. Without a shell, every shell form does.
+fn health_needs_tools(instruction: &Instruction, no_shell: bool) -> bool {
     let (_, args) = instruction.split_flags();
     let Some((kind, command)) = args.trim().split_once(char::is_whitespace) else {
         return false;
@@ -54,15 +93,14 @@ fn health_needs_tools(instruction: &Instruction) -> bool {
         return false;
     }
     let Ok(words) = serde_json::from_str::<Vec<String>>(command.trim()) else {
-        return true;
+        return no_shell || matches(&SHELL_HEALTH, command);
     };
-    let name = |word: &String| word.rsplit('/').next().unwrap_or_default().to_owned();
-    let mut programs = words.iter().map(name);
-    let program = match programs.next() {
-        Some(first) if first == "env" => programs.next(),
-        first => first,
-    };
-    program.is_some_and(|p| matches!(p.as_str(), "sh" | "bash" | "curl" | "wget"))
+    program(&words).is_some_and(|name| {
+        matches!(
+            name,
+            "sh" | "bash" | "ash" | "dash" | "busybox" | "curl" | "wget"
+        )
+    })
 }
 
 /// The image the runtime stage is built from, and the user it takes over from the stages before it.
@@ -103,13 +141,17 @@ fn base_of(file: &Dockerfile, last: usize) -> (String, Option<String>) {
 }
 
 /// What one instruction of the runtime stage breaks.
-fn instruction_problem(instruction: &Instruction, minimal: bool) -> Option<(Rule, String)> {
+fn instruction_problem(
+    instruction: &Instruction,
+    minimal: bool,
+    no_shell: bool,
+) -> Option<(Rule, String)> {
     let rest = instruction.rest.as_str();
     match instruction.keyword.as_str() {
         keyword @ ("ENTRYPOINT" | "CMD") if !rest.starts_with('[') => {
             Some((Rule::ShellForm, format!("{keyword} in shell form")))
         }
-        "HEALTHCHECK" if minimal && health_needs_tools(instruction) => Some((
+        "HEALTHCHECK" if minimal && health_needs_tools(instruction, no_shell) => Some((
             Rule::Healthcheck,
             "HEALTHCHECK uses a shell or curl/wget".to_owned(),
         )),
@@ -182,7 +224,8 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
         ));
     }
     for (offset, instruction) in stage.iter().enumerate() {
-        if let Some((rule, detail)) = instruction_problem(instruction, minimal) {
+        if let Some((rule, detail)) = instruction_problem(instruction, minimal, has_no_shell(&base))
+        {
             let edit = (rule == Rule::ShellForm)
                 .then(|| exec_form(instruction))
                 .flatten();

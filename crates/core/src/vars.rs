@@ -48,7 +48,10 @@ fn resolve(value: Option<&str>, operator: &str, vars: &Vars) -> Option<String> {
     if let Some(other) = word("+") {
         return value.map(|_| other);
     }
-    let plain = operator.is_empty() || operator.starts_with('?') || operator.starts_with(":?");
+    // trimming and replacing (`#`, `%`, `/`) are not worked out: the plain value stands in
+    let plain = operator.is_empty()
+        || operator.starts_with(['?', '#', '%', '/'])
+        || operator.starts_with(":?");
     value.filter(|_| plain).map(str::to_owned)
 }
 
@@ -86,7 +89,7 @@ mod tests {
             expand("${S:+$S/}x|${E:+y}x|${E+y}|${S+y}", &vars),
             "r/x|x|y|y"
         );
-        assert_eq!(expand("${U:+y}|${S%r}", &vars), "${U:+y}|${S%r}");
+        assert_eq!(expand("${U:+y}|${S%r}|${U#v}", &vars), "${U:+y}|r|${U#v}");
     }
 
     #[test]
