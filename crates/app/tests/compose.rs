@@ -149,8 +149,7 @@ fn the_version_key_is_found_skipped_and_shown_as_a_patch() {
     let ran = compose(dir.path(), Some(dir.path()), &["--diff"]);
     assert_eq!(ran.code, 1, "{}", ran.err);
     assert!(
-        ran.out
-            .contains("@@ -1,4 +1,3 @@\n-version: \"3.8\"\n services:\n"),
+        ran.out.ends_with("@@ -1,1 +0,0 @@\n-version: \"3.8\"\n"),
         "{}",
         ran.out
     );
