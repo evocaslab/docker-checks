@@ -10,6 +10,7 @@ mod settings;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use docker_checks_core::policy::Usage;
@@ -71,6 +72,9 @@ struct ComposeCheck {
     /// A profile that is on; without any, the check runs with none and with all.
     #[arg(long, value_name = "NAME")]
     profile: Vec<String>,
+    /// How long one `docker compose config` may take.
+    #[arg(long, value_name = "SECONDS", default_value_t = 20)]
+    timeout: u64,
     #[command(flatten)]
     report: Report,
 }
@@ -207,6 +211,7 @@ fn check_compose(args: ComposeCheck) -> anyhow::Result<(String, u8)> {
     let ComposeCheck {
         files,
         profile,
+        timeout,
         report,
     } = args;
     let (policy, config) = settings::policy(report.config.clone(), &report.skip)?;
@@ -215,7 +220,8 @@ fn check_compose(args: ComposeCheck) -> anyhow::Result<(String, u8)> {
         compose::fix(path, &policy)
     })?;
     let mut usage = Usage::default();
-    let results = compose::run(&combinations, &policy, &mut usage);
+    let limit = Duration::from_secs(timeout);
+    let results = compose::run(&combinations, &policy, &mut usage, limit);
     // No Dockerfile tool looks at a Compose file.
     let tools = external::Tools {
         buildx: true,

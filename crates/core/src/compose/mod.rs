@@ -3,13 +3,11 @@
 
 mod model;
 mod ports;
-mod redact;
 mod source;
 
 use std::collections::BTreeMap;
 
 pub use model::{Model, Service};
-pub use redact::redact;
 pub use source::{Source, Version};
 
 /// A combination of files and profiles does not parse.
@@ -22,11 +20,16 @@ pub const LIMITS: &str = "compose-limits";
 pub const READY: &str = "compose-ready";
 /// A key Compose ignores.
 pub const OBSOLETE: &str = "compose-obsolete";
+/// A port published without a host address.
+pub const PORTS_OPEN: &str = "compose-ports-open";
+
+/// The rules whose findings are warnings: they do not fail a run.
+pub const ADVICE: [&str; 1] = [PORTS_OPEN];
 
 /// Every Compose rule, in report order.
-pub const RULES: [&str; 5] = [CONFIG, MERGE_PORTS, LIMITS, READY, OBSOLETE];
+pub const RULES: [&str; 6] = [CONFIG, MERGE_PORTS, PORTS_OPEN, LIMITS, READY, OBSOLETE];
 /// The rules that need the merged model.
-pub const MODEL_RULES: [&str; 3] = [MERGE_PORTS, LIMITS, READY];
+pub const MODEL_RULES: [&str; 4] = [MERGE_PORTS, PORTS_OPEN, LIMITS, READY];
 
 /// Image names of databases; the last part of an image name, or more of it.
 const DATABASES: [&str; 17] = [
@@ -56,6 +59,10 @@ pub struct Options<'a> {
     pub one_shot: &'a [String],
     /// `compose-ready`: more image names that are databases.
     pub databases: &'a [String],
+    /// `compose-limits`: profiles that mean a service is not run.
+    pub off_profiles: &'a [String],
+    /// Every service of the model is started together, whatever its profiles: the combination names them.
+    pub together: bool,
 }
 
 /// Which line of which declaration a finding belongs to.
@@ -97,8 +104,19 @@ pub fn check(model: &Model, merged: bool, options: Options<'_>) -> Vec<Found> {
         let one_shot = service.runs_once()
             || waited.contains(name.as_str())
             || options.one_shot.contains(name);
+        let off = service.only_in(options.off_profiles);
+        if !off {
+            for detail in ports::open(&service.ports) {
+                found.push(Found {
+                    rule: PORTS_OPEN,
+                    service: name.clone(),
+                    place: Place::Attribute("ports"),
+                    detail: format!("`{name}` publishes {detail} on every address of the host"),
+                });
+            }
+        }
         let missing = service.missing_limits();
-        if !one_shot && !missing.is_empty() {
+        if !off && !one_shot && !missing.is_empty() {
             found.push(Found {
                 rule: LIMITS,
                 service: name.clone(),
@@ -107,17 +125,78 @@ pub fn check(model: &Model, merged: bool, options: Options<'_>) -> Vec<Found> {
             });
         }
     }
+    found.extend(shared_ports(&model.services, options));
     found.extend(ready(&model.services, options));
     found
 }
 
+/// Two services that run together and take one host port.
+fn shared_ports(services: &BTreeMap<String, Service>, options: Options<'_>) -> Vec<Found> {
+    let running: Vec<(&String, &Service)> = services
+        .iter()
+        .filter(|(_, service)| !service.only_in(options.off_profiles))
+        .collect();
+    let mut found = Vec::new();
+    for (index, (first, one)) in running.iter().enumerate() {
+        for (second, other) in running.iter().skip(index + 1) {
+            if !(options.together || one.runs_with(other)) {
+                continue;
+            }
+            for (a, b) in ports::shared(&one.ports, &other.ports) {
+                found.push(Found {
+                    rule: MERGE_PORTS,
+                    service: (*second).clone(),
+                    place: Place::Attribute("ports"),
+                    detail: format!(
+                        "`{second}` and `{first}` publish one host port, {b} and {a}; only one of them can start"
+                    ),
+                });
+            }
+        }
+    }
+    found
+}
+
+/// The text with every variable replaced by its default, or by nothing.
+fn with_defaults(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('$') {
+        out.push_str(before);
+        let Some(body) = after.strip_prefix('{') else {
+            rest = after.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            continue;
+        };
+        let mut depth = 1_usize;
+        let end = body.char_indices().find(|&(_, c)| {
+            match c {
+                '{' => depth += 1,
+                '}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        });
+        let Some((end, _)) = end else {
+            rest = after;
+            continue;
+        };
+        let (inside, tail) = body.split_at(end);
+        let operator = inside.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if let Some(default) = operator
+            .strip_prefix(":-")
+            .or_else(|| operator.strip_prefix('-'))
+        {
+            out.push_str(&with_defaults(default));
+        }
+        rest = tail.strip_prefix('}').unwrap_or(tail);
+    }
+    out.push_str(rest);
+    out
+}
+
 fn is_database(image: &str, extra: &[String]) -> bool {
-    // `${DB_IMAGE:-postgres:17}` names its default.
-    let image = image
-        .strip_prefix("${")
-        .and_then(|rest| rest.strip_suffix('}'))
-        .and_then(|rest| rest.split_once('-'))
-        .map_or(image, |(_, default)| default);
+    // `${DB_IMAGE:-postgres:17}` and `postgres:${TAG:-17}` name their defaults.
+    let image = with_defaults(image);
     let name = image.split('@').next().unwrap_or_default();
     // A tag follows the last `/`; a `:` before it is a registry's port.
     let name = match name.rsplit_once(':') {
@@ -177,12 +256,13 @@ fn ready(services: &BTreeMap<String, Service>, options: Options<'_>) -> Vec<Foun
 
 #[cfg(test)]
 mod tests {
-    use super::{LIMITS, MERGE_PORTS, Model, Options, READY, check};
+    use super::{LIMITS, MERGE_PORTS, Model, Options, PORTS_OPEN, READY, check, is_database};
 
     fn rules(json: &str, merged: bool) -> Vec<(&'static str, String)> {
         let model = Model::parse(json.as_bytes()).unwrap();
         check(&model, merged, Options::default())
             .into_iter()
+            .filter(|f| f.rule != PORTS_OPEN)
             .map(|f| (f.rule, f.service))
             .collect()
     }
@@ -222,6 +302,38 @@ mod tests {
             rules(&json, false),
             [(READY, "app".to_owned()), (READY, "cache".to_owned())]
         );
+    }
+
+    #[test]
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "Compose's variables, not Rust's"
+    )]
+    fn a_database_image_with_variables_is_seen() {
+        for image in [
+            "postgres:${TAG:-17}",
+            "${REGISTRY}/postgres:17",
+            "${REGISTRY:-docker.io}/library/postgres:${TAG}",
+            "${IMAGE:-postgres:${TAG:-17}}",
+        ] {
+            assert!(is_database(image, &[]), "{image}");
+        }
+        assert!(!is_database("${IMAGE}", &[]));
+    }
+
+    #[test]
+    fn services_that_run_together_cannot_share_a_host_port() {
+        let json = format!(
+            r#"{{"services":{{
+              "a":{{{CAPPED},"ports":["8080:80"]}},
+              "b":{{{CAPPED},"ports":["8080:81"]}},
+              "c":{{{CAPPED},"ports":["9000-9010:80"],"profiles":["x"]}},
+              "d":{{{CAPPED},"ports":["9000-9010:80"]}},
+              "e":{{{CAPPED},"ports":["7000:80"],"profiles":["x"]}},
+              "f":{{{CAPPED},"ports":["7000:80"],"profiles":["y"]}}
+            }}}}"#
+        );
+        assert_eq!(rules(&json, false), [(MERGE_PORTS, "b".to_owned())]);
     }
 
     #[test]

@@ -1,17 +1,21 @@
 //! `docker-checks compose`: ask `docker compose config` for the merged model of each combination of files, run the
 //! rules on it, and place each finding in a source file.
 //!
-//! Compose never interpolates here, reads no `.env` and resolves no `env_file`, so no secret of theirs is in the
-//! model; its raw output is never printed, and its errors are redacted.
+//! Compose never interpolates here, resolves no `env_file` and gets no project `.env` (it still reads the one of
+//! an included project). Nothing it writes is printed: what it says is only looked at to pick a fixed message.
+//! It fetches no remote file, and it is killed with its whole process group after a time limit.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
+use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use anyhow::bail;
 use docker_checks_core::compose::{
-    CONFIG, Found, MODEL_RULES, Model, OBSOLETE, Options, Place, Source, check, redact,
+    ADVICE, CONFIG, Found, LIMITS, MODEL_RULES, Model, OBSOLETE, Options, Place, Source, check,
 };
 use docker_checks_core::policy::{Policy, Usage};
 
@@ -31,6 +35,8 @@ pub struct Combination {
     files: Vec<PathBuf>,
     /// The profiles that are on; `None` checks with none and with all.
     profiles: Option<Vec<String>>,
+    /// The config names it, so its files are meant to stand together.
+    declared: bool,
 }
 
 impl Combination {
@@ -59,6 +65,7 @@ fn declared(text: &str) -> anyhow::Result<Combination> {
     Ok(Combination {
         files,
         profiles: Some(profiles),
+        declared: true,
     })
 }
 
@@ -93,40 +100,88 @@ pub fn combinations(
         bail!("no Compose file in this directory; name one");
     }
     let profiles = (!profiles.is_empty()).then_some(profiles);
-    Ok(vec![Combination { files, profiles }])
+    Ok(vec![Combination {
+        files,
+        profiles,
+        declared: false,
+    }])
 }
 
 /// What Compose said about one combination.
 enum Answer {
     Model(Model),
     /// It does not parse.
-    Broken(String),
-    /// Compose could not be asked.
+    Broken,
+    /// Compose could not be asked, or could not answer.
     Unavailable(String),
 }
 
-/// One line, safe to print, from all that Compose wrote.
-fn message(stderr: &[u8]) -> String {
-    let text = String::from_utf8_lossy(stderr);
-    // A message may run over lines; redaction must see its opening quote.
-    let whole = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with("time="))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let here = std::env::current_dir().map_or_default(|dir| format!("{}/", dir.display()));
-    redact(&if here.is_empty() {
-        whole
-    } else {
-        whole.replace(&here, "")
-    })
+/// Runs its arguments, and kills its whole process group once its input closes: on the time limit, and when this
+/// process ends in any way.
+const GUARD: &str = r#"exec 3<&0
+( read -r _ <&3; kill -KILL 0 ) >/dev/null 2>&1 &
+"$@" </dev/null 3<&-
+status=$?
+kill "$!" 2>/dev/null
+exit "$status""#;
+
+/// The output of `command`, run as its own process group; `None` when the limit passed.
+fn within(mut command: Command, limit: Duration) -> io::Result<Option<Output>> {
+    let mut child = command
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let lifeline = child.stdin.take();
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || send.send(child.wait_with_output()));
+    match receive.recv_timeout(limit) {
+        Ok(output) => output.map(Some),
+        Err(RecvTimeoutError::Timeout) => {
+            drop(lifeline);
+            // Waits for the group to be gone.
+            drop(receive.recv());
+            Ok(None)
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(io::Error::other("the wait for it failed")),
+    }
 }
 
-fn ask(files: &[PathBuf]) -> Answer {
-    let mut command = Command::new("docker");
+/// Why a failed run gave no model. `said` is Compose's own text: it may quote secrets, so it is never passed on.
+fn failure(code: Option<i32>, said: &str) -> Answer {
+    let unavailable = |why: &str| Answer::Unavailable(why.to_owned());
+    let too_old = [
+        "unknown flag",
+        "unknown shorthand",
+        "unknown command",
+        "is not a docker command",
+    ];
+    if code == Some(127) {
+        unavailable("docker is not installed")
+    } else if said.contains("remote resource is disabled") {
+        unavailable("it includes or extends a remote file, which is not fetched")
+    } else if said.contains('$') && said.contains("no such file") {
+        unavailable("a path with a variable cannot be followed without interpolation")
+    } else if said.trim().is_empty() || too_old.iter().any(|sign| said.contains(sign)) {
+        unavailable("`docker compose config` is missing or too old")
+    } else {
+        Answer::Broken
+    }
+}
+
+fn ask(files: &[PathBuf], limit: Duration) -> Answer {
+    let mut command = Command::new("/bin/sh");
     // `/dev/null` keeps the project's `.env` unread.
-    command.args(["compose", "--env-file", "/dev/null"]);
+    command.args([
+        "-c",
+        GUARD,
+        "sh",
+        "docker",
+        "compose",
+        "--env-file",
+        "/dev/null",
+    ]);
     for file in files {
         command.arg("-f");
         // `-` means standard input.
@@ -148,10 +203,20 @@ fn ask(files: &[PathBuf]) -> Answer {
     for variable in ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"] {
         command.env_remove(variable);
     }
-    let output = match command.output() {
-        Ok(output) => output,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Answer::Unavailable("docker is not installed".to_owned());
+    // No network: a remote `include` or `extends` is refused.
+    for variable in [
+        "COMPOSE_EXPERIMENTAL_GIT_REMOTE",
+        "COMPOSE_EXPERIMENTAL_OCI_REMOTE",
+    ] {
+        command.env(variable, "false");
+    }
+    let output = match within(command, limit) {
+        Ok(Some(output)) => output,
+        Ok(None) => {
+            return Answer::Unavailable(format!(
+                "`docker compose config` did not answer in {} s",
+                limit.as_secs()
+            ));
         }
         Err(error) => return Answer::Unavailable(format!("docker could not run: {error}")),
     };
@@ -161,20 +226,18 @@ fn ask(files: &[PathBuf]) -> Answer {
             Answer::Model,
         );
     }
-    let said = message(&output.stderr);
-    let too_old = [
-        "unknown flag",
-        "unknown shorthand",
-        "unknown command",
-        "is not a docker command",
-    ];
-    if said.is_empty() || too_old.iter().any(|sign| said.contains(sign)) {
-        Answer::Unavailable(format!(
-            "`docker compose config` is missing or too old: {said}"
-        ))
-    } else {
-        Answer::Broken(said)
+    failure(
+        output.status.code(),
+        &String::from_utf8_lossy(&output.stderr),
+    )
+}
+
+/// The text of a regular file: reading a pipe would never end.
+fn regular(path: &Path) -> io::Result<String> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(io::Error::other("not a regular file"));
     }
+    std::fs::read_to_string(path)
 }
 
 /// A source file of any combination and what was found in it.
@@ -187,7 +250,7 @@ struct File {
 
 impl File {
     fn read(path: &Path) -> Self {
-        let source = std::fs::read_to_string(path)
+        let source = regular(path)
             .map(|text| (Source::read(&text), text))
             .map_err(|e| e.to_string());
         Self {
@@ -205,7 +268,9 @@ impl File {
     fn add(&mut self, rule: &str, line: Option<usize>, detail: String) {
         let same = |i: &Item| i.rule == rule && i.line == line && i.detail == detail;
         if !self.items.iter().any(same) {
-            self.items.push(Item::own(rule, line, detail));
+            let mut item = Item::own(rule, line, detail);
+            item.error = !ADVICE.contains(&rule);
+            self.items.push(item);
         }
     }
 }
@@ -242,6 +307,16 @@ impl Members<'_> {
         }
     }
 
+    /// Some file of the combination brings in another one.
+    fn merges(&self) -> bool {
+        self.at.len() > 1
+            || self
+                .at
+                .iter()
+                .filter_map(|index| self.files.get(*index).and_then(File::lines))
+                .any(Source::merges)
+    }
+
     fn unknown(&mut self, rules: &[&'static str], why: &str) {
         for index in &self.at {
             if let Some(file) = self.files.get_mut(*index) {
@@ -263,10 +338,17 @@ fn judge_model(
         .profiles
         .clone()
         .map_or_else(|| vec![Vec::new(), vec!["*".to_owned()]], |one| vec![one]);
+    let widest = sets.last().map_or_default(|set| model.active(set));
+    // A declared combination is meant to be whole; any other may be a fragment.
+    let fragments = if combination.declared {
+        BTreeSet::new()
+    } else {
+        widest.fragments()
+    };
     let mut said = BTreeSet::new();
     for profiles in &sets {
         for (service, detail) in model.active(profiles).broken_references() {
-            if said.insert(detail.clone()) {
+            if !fragments.contains(&service) && said.insert(detail.clone()) {
                 members.place(&Found {
                     rule: CONFIG,
                     service,
@@ -276,18 +358,41 @@ fn judge_model(
             }
         }
     }
-    let widest = sets.last().map_or_default(|set| model.active(set));
-    let options = Options {
-        one_shot: policy.option("compose-limits", "one-shot"),
-        databases: policy.option("compose-ready", "databases"),
+    let chosen = combination.profiles.as_deref().unwrap_or_default();
+    let configured = policy.option(LIMITS, "off-profiles");
+    let mut off = if configured.is_empty() {
+        vec!["never".to_owned()]
+    } else {
+        configured.to_vec()
     };
-    for found in check(&widest, combination.files.len() > 1, options) {
-        members.place(&found);
+    off.retain(|profile| !chosen.contains(profile));
+    let options = Options {
+        one_shot: policy.option(LIMITS, "one-shot"),
+        databases: policy.option("compose-ready", "databases"),
+        off_profiles: &off,
+        together: !chosen.is_empty(),
+    };
+    for found in check(&widest, members.merges(), options) {
+        if found.rule != LIMITS || !fragments.contains(&found.service) {
+            members.place(&found);
+        }
+    }
+    if let Some(service) = fragments.first() {
+        let why = format!(
+            "`{service}` has neither `image` nor `build`, as in a fragment of another file; declare the \
+             combination to judge it"
+        );
+        members.unknown(&[CONFIG, LIMITS], &why);
     }
 }
 
 /// Run the Compose rules over every combination.
-pub fn run(combinations: &[Combination], policy: &Policy, usage: &mut Usage) -> Vec<FileResult> {
+pub fn run(
+    combinations: &[Combination],
+    policy: &Policy,
+    usage: &mut Usage,
+    limit: Duration,
+) -> Vec<FileResult> {
     let mut files: Vec<File> = Vec::new();
     for combination in combinations {
         let at: Vec<usize> = combination
@@ -307,9 +412,9 @@ pub fn run(combinations: &[Combination], policy: &Policy, usage: &mut Usage) -> 
             files: &mut files,
             at,
         };
-        match ask(&combination.files) {
+        match ask(&combination.files, limit) {
             Answer::Model(model) => judge_model(&mut members, combination, &model, policy),
-            Answer::Broken(error) => {
+            Answer::Broken => {
                 let profiles = combination.profiles.clone().unwrap_or_default();
                 let name = combination.name(&profiles);
                 if let Some(file) = members
@@ -317,7 +422,10 @@ pub fn run(combinations: &[Combination], policy: &Policy, usage: &mut Usage) -> 
                     .last()
                     .and_then(|index| members.files.get_mut(*index))
                 {
-                    file.add(CONFIG, None, format!("`{name}` does not parse: {error}"));
+                    let detail = format!(
+                        "`{name}` does not parse; `docker compose {name} config --no-interpolate` says why"
+                    );
+                    file.add(CONFIG, None, detail);
                 }
                 members.unknown(&MODEL_RULES, "the combination does not parse");
             }
@@ -382,7 +490,7 @@ fn finish(mut file: File, policy: &Policy, usage: &mut Usage) -> FileResult {
 
 /// The safe fix of one file: its `version` lines, when the policy keeps their findings.
 pub fn fix(path: &Path, policy: &Policy) -> Option<Change> {
-    let old = std::fs::read_to_string(path).ok()?;
+    let old = regular(path).ok()?;
     let source = Source::read(&old);
     let found: Vec<Item> = source
         .versions

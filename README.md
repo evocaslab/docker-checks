@@ -56,9 +56,14 @@ docker-checks compose compose.yaml compose.prod.yaml --profile worker
 
 The rules look at the merged model of `docker compose config`, so the Compose plugin is needed (no daemon). Without it
 every rule on the model is `unknown` and the exit code is 2. Compose is run with `--no-interpolate
---no-env-resolution --env-file /dev/null`: no value from `.env` or an `env_file` is read into the model, variables stay
-as written, and Compose's error messages are redacted. So the check reads the structure; it does not check the values
-that variables would give.
+--no-env-resolution --env-file /dev/null`: neither the project's `.env` nor an `env_file` is read into the model, and
+variables stay as written. Docker still reads the `.env` of an included project. Nothing Compose writes is printed: a
+combination that does not parse gets a fixed message with the command that shows why. So the check reads the structure;
+it does not check the values that variables would give.
+
+No remote file is fetched: a git or OCI `include` or `extends` makes the rules `unknown`, as does a path with a variable
+that Compose cannot follow. One `docker compose config` may take 20 s (`--timeout`); then it is killed and the rules
+are `unknown`. A service with neither `image` nor `build` is `unknown` too, unless its combination is declared.
 
 Declare the combinations you run, and they are all checked:
 
@@ -73,7 +78,8 @@ comment above the service or key: `# docker-checks: ignore=compose-limits <reaso
 | Id | Finds |
 | --- | --- |
 | `compose-config` | a combination that does not parse, or names something that is not there |
-| `compose-merge-ports` | an override that added to `ports` where it meant to replace (`!override`) |
+| `compose-merge-ports` | one host port taken twice, or an override that added to `ports` instead of `!override` |
+| `compose-ports-open` | a port published without a host address (a warning: it does not fail the run) |
 | `compose-limits` | a long-running service without memory and process limits or a log size cap |
 | `compose-ready` | waiting for a database without `service_healthy`, or a database without a health check |
 | `compose-obsolete` | the `version` key (safe fix: `--fix` removes it) |

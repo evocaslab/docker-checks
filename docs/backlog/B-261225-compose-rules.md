@@ -22,7 +22,8 @@ skipped with a reason.
 | Rule | Finds |
 | --- | --- |
 | `compose-config` | a declared combination of files and profiles that does not parse |
-| `compose-merge-ports` | an override that added to `ports` where it meant to replace (`!override`) |
+| `compose-merge-ports` | one host port taken twice, or an override that added to `ports` instead of `!override` |
+| `compose-ports-open` | warning: a port published without a host address |
 | `compose-limits` | a long-running service without memory and process limits or a log size cap |
 | `compose-ready` | a service that waits for a database without `service_healthy`, or a database without a health check |
 | `compose-obsolete` | the `version:` key; safe fix: remove it |
@@ -54,12 +55,15 @@ none
 ## Progress
 
 Slice 1 is on branch `claude/compose-rules` (draft PR 5), not merged. Hosted CI passed at `27eaaae`, including the
-tests that need Docker (Compose 5.1.3).
+tests that need Docker (Compose 5.1.3). An independent review then found leaks, a network call, a hang, false
+passes and false findings; each has a test in `crates/app/tests/compose.rs` or the core module.
 
 Known gaps:
 
-- A combination is checked with all its profiles on when none is declared, so a service that a file turns off
-  with a profile (to mean "never") is still held to `compose-limits`. A declared combination avoids it.
-- A file that is only a fragment (it gets its images from another file) is reported when checked alone; declare
-  the combination it belongs to.
+- A combination is checked with all its profiles on when none is declared; only services in the `never` profile
+  (option `off-profiles`) are left out.
+- A file that is only a fragment is `unknown` when checked alone; declare the combination it belongs to.
+- Docker still reads the `.env` of an included project.
+- Compose is run through `/bin/sh`, which kills its process group, so the tool runs on Unix only.
+- A literal `environment` value near the top of a file can show as context in `--diff`.
 - Values that variables would give are not checked.

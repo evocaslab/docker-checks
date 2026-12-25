@@ -6,10 +6,12 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use docker_checks_core::CATALOGUE;
-use docker_checks_core::compose::{MODEL_RULES, RULES};
+use docker_checks_core::compose::{ADVICE, MODEL_RULES, RULES};
 use ommascore_core::record::{CheckResult, Outcome};
 use serde_json::Value;
 
@@ -191,7 +193,8 @@ fn every_catalogue_example_behaves_as_it_says() {
             }
             let ran = compose(dir.path(), None, &[]);
             let holds = if breaks {
-                ran.code == 1 && ran.out.contains(entry.id)
+                let code = i32::from(!ADVICE.contains(&entry.id));
+                ran.code == code && ran.out.contains(entry.id)
             } else {
                 ran.code == 0
             };
@@ -223,7 +226,7 @@ fn every_compose_rule_has_passing_and_failing_fixtures_that_hold() {
             let ran = compose(&path, None, &["--json"]);
             let failed = records(&ran.out)
                 .iter()
-                .any(|r| r.check == rule && r.outcome == Outcome::Fail);
+                .any(|r| r.check == rule && matches!(r.outcome, Outcome::Fail | Outcome::Warn));
             let unknown = records(&ran.out)
                 .iter()
                 .any(|r| r.check == rule && r.outcome == Outcome::Unknown);
@@ -317,4 +320,223 @@ fn removing_the_version_key_keeps_the_model() {
         !after.contains("version") && after.starts_with("# kept\n\n"),
         "{after}"
     );
+}
+
+/// The text of a run holds no part of `secret`, and `rule` is `unknown` or `fail`.
+fn hidden(ran: &Ran, secret: &str) {
+    let all = format!("{}{}", ran.out, ran.err);
+    assert!(!all.contains(secret), "{all}");
+}
+
+/// Gone, or only waiting to be reaped.
+fn dead(pid: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z'))
+    })
+}
+
+#[test]
+fn nothing_compose_writes_is_printed() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    for said in [
+        "services.web.environment.PASS=hunter2 must be a string",
+        "open https://user:hunter2@example.invalid/x.git: no such file",
+        "unknown flag: hunter2",
+    ] {
+        stub(dir.path(), &format!("echo '{said}' >&2; exit 1"));
+        for args in [&[][..], &["--json"]] {
+            hidden(&compose(dir.path(), Some(dir.path()), args), "hunter2");
+        }
+    }
+}
+
+#[test]
+fn compose_is_told_to_fetch_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    stub(
+        dir.path(),
+        "echo \"$COMPOSE_EXPERIMENTAL_GIT_REMOTE $COMPOSE_EXPERIMENTAL_OCI_REMOTE\" > env; echo '{}'",
+    );
+    compose(dir.path(), Some(dir.path()), &[]);
+    let env = fs::read_to_string(dir.path().join("env")).unwrap();
+    assert_eq!(env.trim(), "false false");
+}
+
+/// A Compose that never answers, with a child of its own; both process ids go to `pids`.
+const HANGS: &str = "/bin/sleep 60 & echo $$ $! > pids.new; /bin/mv pids.new pids; wait";
+
+#[test]
+fn a_compose_that_hangs_is_unknown_and_leaves_no_process() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    stub(dir.path(), HANGS);
+    let started = Instant::now();
+    let ran = compose(dir.path(), Some(dir.path()), &["--timeout", "1"]);
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("did not answer in 1 s"), "{}", ran.out);
+    let pids = fs::read_to_string(dir.path().join("pids")).unwrap();
+    for pid in pids.split_whitespace() {
+        assert!(dead(pid), "{pid} still runs");
+    }
+}
+
+#[test]
+fn compose_ends_with_the_checker() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    stub(dir.path(), HANGS);
+    let mut checker = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("compose")
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let limit = Instant::now() + Duration::from_secs(15);
+    let pids = loop {
+        if let Ok(pids) = fs::read_to_string(dir.path().join("pids")) {
+            break pids;
+        }
+        assert!(Instant::now() < limit, "the stub did not start");
+        sleep(Duration::from_millis(20));
+    };
+    checker.kill().unwrap();
+    checker.wait().unwrap();
+    for pid in pids.split_whitespace() {
+        while !dead(pid) {
+            assert!(Instant::now() < limit, "{pid} still runs");
+            sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// The outcome of one rule in a JSON run.
+fn outcomes(ran: &Ran, rule: &str) -> Vec<Outcome> {
+    records(&ran.out)
+        .iter()
+        .filter(|r| r.check == rule)
+        .map(|r| r.outcome)
+        .collect()
+}
+
+/// Run with `files` in a new directory.
+fn run_on(files: &[(&str, &str)], args: &[&str]) -> Ran {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), files);
+    compose(dir.path(), None, args)
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn a_secret_in_a_refused_file_reaches_no_output() {
+    for text in [
+        "include:\n  - https://user:hunter2@example.invalid/x.git\n",
+        "services:\n  web:\n    image: a\n    environment: {\"PASS=hunter2\": {a: 1}}\n",
+    ] {
+        for args in [&[][..], &["--json"]] {
+            hidden(&run_on(&[("compose.yaml", text)], args), "hunter2");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "Compose's variables, not Rust's"
+)]
+fn a_remote_file_or_a_variable_path_is_unknown() {
+    let part = ("part/compose.yaml", WEB);
+    for text in [
+        "include:\n  - https://example.invalid/x.git\n",
+        "include:\n  - oci://example.invalid/x:1\n",
+        "include:\n  - ${F:-part}/compose.yaml\n",
+        "services:\n  web:\n    extends:\n      file: ${F:-part}/compose.yaml\n      service: web\n",
+    ] {
+        let ran = run_on(&[("compose.yaml", text), part], &["--json"]);
+        assert_eq!(ran.code, 2, "{text}{}{}", ran.out, ran.err);
+        assert_eq!(
+            outcomes(&ran, "compose-config"),
+            [Outcome::Unknown],
+            "{text}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn a_pipe_that_is_included_ends_at_the_time_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", "include:\n  - pipe.yaml\n")]);
+    let made = Command::new("mkfifo")
+        .arg(dir.path().join("pipe.yaml"))
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let started = Instant::now();
+    let ran = compose(dir.path(), None, &["--timeout", "2"]);
+    assert!(started.elapsed() < Duration::from_secs(30));
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("did not answer"), "{}", ran.out);
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn a_fragment_is_unknown_unless_its_combination_is_declared() {
+    let fragment = "services:\n  web:\n    environment:\n      A: b\n";
+    let ran = run_on(&[("compose.yaml", fragment)], &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    for rule in ["compose-config", "compose-limits"] {
+        assert_eq!(outcomes(&ran, rule), [Outcome::Unknown], "{rule}");
+    }
+    let config = (
+        "docker-checks.toml",
+        "[rules.compose-config]\noptions = { combinations = [\"-f compose.yaml\"] }\n",
+    );
+    let ran = run_on(&[("compose.yaml", fragment), config], &["--json"]);
+    assert!(
+        outcomes(&ran, "compose-config").contains(&Outcome::Fail),
+        "{}",
+        ran.out
+    );
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn a_name_from_a_variable_or_a_never_profile_is_no_finding() {
+    let named = format!("{WEB}    networks: [\"${{NET:-front}}\"]\nnetworks:\n  front:\n");
+    let ran = run_on(&[("compose.yaml", &named)], &[]);
+    assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+    let off = format!("{WEB}  old:\n    image: example.com/old:1\n    profiles: [never]\n");
+    let ran = run_on(&[("compose.yaml", &off)], &[]);
+    assert_eq!(ran.code, 0, "{}{}", ran.out, ran.err);
+}
+
+#[test]
+#[ignore = "needs docker compose"]
+fn include_and_extends_count_as_a_merge() {
+    let part = format!("{WEB}    ports: [\"8080:80\"]\n");
+    let over = "services:\n  web:\n    extends:\n      file: part.yaml\n      service: web\n    ports: \
+                [\"127.0.0.1:9090:80\"]\n";
+    let included = "include:\n  - path: [part.yaml, over.yaml]\n";
+    let narrow = "services:\n  web:\n    ports: [\"127.0.0.1:9090:80\"]\n";
+    for files in [
+        vec![("compose.yaml", over), ("part.yaml", part.as_str())],
+        vec![
+            ("compose.yaml", included),
+            ("part.yaml", part.as_str()),
+            ("over.yaml", narrow),
+        ],
+    ] {
+        let ran = run_on(&files, &["--json"]);
+        assert!(
+            outcomes(&ran, "compose-merge-ports").contains(&Outcome::Fail),
+            "{}",
+            ran.out
+        );
+    }
 }

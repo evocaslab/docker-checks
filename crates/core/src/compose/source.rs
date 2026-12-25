@@ -40,6 +40,7 @@ pub struct Source {
     pub versions: Vec<Version>,
     /// The file is written as one flow mapping (JSON), whose keys this reader does not see.
     pub flow: bool,
+    include: bool,
     services: BTreeMap<String, Declared>,
 }
 
@@ -62,7 +63,7 @@ fn key(line: &str) -> Option<(&str, &str)> {
         Some(split) => split,
         None => (line.strip_suffix(':')?, ""),
     };
-    Some((key.trim_matches(['"', '\'']), value.trim()))
+    Some((key.trim_end().trim_matches(['"', '\'']), value.trim()))
 }
 
 /// The last line of the block that the line at `from` opens.
@@ -151,6 +152,7 @@ impl Source {
             if depth == 0 {
                 in_services = key(line).is_some_and(|(name, _)| name == "services");
                 (service, at_service, at_key) = (None, None, None);
+                source.include |= key(line).is_some_and(|(name, _)| name == "include");
                 if let Some(("version", value)) = key(line) {
                     let alone = block_end(&lines, at) == at;
                     let plain = !value.is_empty() && !value.starts_with(['&', '|', '>', '{', '[']);
@@ -180,6 +182,16 @@ impl Source {
             }
         }
         source
+    }
+
+    /// The file brings in other files, so its model is a merge: `include`, or `extends` in a service.
+    #[must_use]
+    pub fn merges(&self) -> bool {
+        self.include
+            || self
+                .services
+                .values()
+                .any(|declared| declared.keys.contains_key("extends"))
     }
 
     /// The line that declares `service`.
@@ -226,6 +238,12 @@ mod tests {
             assert_eq!(source.versions.len(), 1, "{text}");
         }
         assert!(Source::read("{\"version\": \"3\"}\n").flow);
+        let spaced = Source::read("version : '3'\n");
+        assert!(spaced.versions.iter().all(|v| v.removable));
+        assert_eq!(spaced.versions.len(), 1);
+        assert!(Source::read("include:\n  - a.yaml\n").merges());
+        assert!(Source::read("services:\n  a:\n    extends: b\n").merges());
+        assert!(!Source::read("services:\n  a:\n    image: b\n").merges());
         let nested = Source::read("services:\n  version:\n    image: a\n");
         assert_eq!(nested.versions, []);
     }

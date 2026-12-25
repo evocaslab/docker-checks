@@ -65,7 +65,7 @@ macro_rules! db {
 /// Every entry: the Dockerfile rules in report order, the Compose rules, then the rules about skips.
 ///
 /// A Compose example is one file, or several, each under a `# file: <name>` line.
-pub static CATALOGUE: [Entry; 18] = [
+pub static CATALOGUE: [Entry; 19] = [
     Entry {
         id: "runtime-base",
         name: "minimal runtime base",
@@ -272,8 +272,8 @@ pub static CATALOGUE: [Entry; 18] = [
     Entry {
         id: compose::MERGE_PORTS,
         name: "an override that adds a port",
-        what: "In the merged model one host port is published twice, or a port stays open on all addresses beside \
-               a narrower entry from another file.",
+        what: "In the merged model one host port is published twice, by one service or by two that run together, \
+               or a port stays open on all addresses beside a narrower entry from another file.",
         why: "An override adds to `ports`; it replaces the list only with `!override`.",
         bad: concat!(
             "# file: compose.yaml\n",
@@ -295,6 +295,20 @@ pub static CATALOGUE: [Entry; 18] = [
         options: &[],
     },
     Entry {
+        id: compose::PORTS_OPEN,
+        name: "a port open on every address",
+        what: "A port is published without a host address. This is a warning: it does not fail the run.",
+        why: "Docker then opens it on every address of the host, past the rules of many host firewalls.",
+        bad: concat!(web!(), "    ports: [\"8080:80\"]\n"),
+        good: concat!(web!(), "    ports: [\"127.0.0.1:8080:80\"]\n"),
+        fix: "Write `127.0.0.1:8080:80`, or `0.0.0.0:8080:80` when everyone is meant to reach it.",
+        autofix: Autofix::No,
+        weight: 20,
+        basis: Basis::Sourced("https://docs.docker.com/engine/network/port-publishing/"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
         id: compose::LIMITS,
         name: "limits for long-running services",
         what: "A service that keeps running has no memory limit, no process limit or no cap on its log size.",
@@ -302,12 +316,13 @@ pub static CATALOGUE: [Entry; 18] = [
         bad: "services:\n  web:\n    image: example.com/web:1\n",
         good: web!(),
         fix: "Set `mem_limit`, `pids_limit` and `logging` with the `local` driver or `max-size`; name a job that runs \
-              once with `restart: \"no\"` or the option `one-shot`.",
+              once with `restart: \"no\"` or the option `one-shot`. A service in only the `never` profile (option \
+              `off-profiles`) is left out.",
         autofix: Autofix::No,
         weight: 40,
         basis: Basis::Sourced("https://docs.docker.com/engine/logging/drivers/json-file/"),
         since: SINCE,
-        options: &["one-shot"],
+        options: &["one-shot", "off-profiles"],
     },
     Entry {
         id: compose::READY,

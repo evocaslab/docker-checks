@@ -12,7 +12,8 @@ Exit codes: 0 clean, 1 findings, 2 a file or a wanted tool was not checked (neve
 
 `compose` checks the merged model of `docker compose config` (FILES are one combination; without any, the declared
 `rules.compose-config` combinations, else compose.yaml and its override). Without Docker Compose the model rules are
-`unknown`. It never interpolates, so variables are not checked by value.
+`unknown`. It never interpolates, so variables are not checked by value. It fetches no remote file, and one Compose
+call may take `--timeout` seconds (20); both end as `unknown`.
 
 `--diff` prints the safe fixes as a patch on stdout (the report goes to stderr) and writes nothing; `--fix` writes
 them and checks the result. Unsafe fixes are only named in a finding's help text.

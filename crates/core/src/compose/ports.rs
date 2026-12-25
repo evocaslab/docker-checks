@@ -98,7 +98,11 @@ impl Port {
             "tcp" => String::new(),
             other => format!("/{other}"),
         };
-        format!("`{ip}{}:{}{protocol}`", self.published, self.target)
+        let published = match self.published.as_str() {
+            "" => String::new(),
+            published => format!("{published}:"),
+        };
+        format!("`{ip}{published}{}{protocol}`", self.target)
     }
 }
 
@@ -110,27 +114,58 @@ fn range(text: &str) -> Option<RangeInclusive<u32>> {
 /// Both entries take the same host port. A range with one target takes any free port of it, so it takes none for
 /// sure.
 fn same_host_port(a: &Port, b: &Port) -> bool {
+    let free = |port: &Port| {
+        range(&port.published).is_some_and(|r| r.start() != r.end()) && !port.target.contains('-')
+    };
+    if free(a) || free(b) {
+        return false;
+    }
     if a.published == b.published {
         return true;
     }
-    let taken = |port: &Port| {
-        let published = range(&port.published)?;
-        let many = published.start() != published.end();
-        (!many || port.target.contains('-')).then_some(published)
-    };
+    let taken = |port: &Port| range(&port.published);
     match (taken(a), taken(b)) {
         (Some(a), Some(b)) => a.start() <= b.end() && b.start() <= a.end(),
         _ => false,
     }
 }
 
-/// What is wrong with the ports of one service; `merged` adds what only a merge of files makes likely.
-pub(super) fn doubled(entries: &[Value], merged: bool) -> Vec<String> {
-    let ports: Vec<Port> = entries
+/// The entries with a host port.
+fn published(entries: &[Value]) -> Vec<Port> {
+    entries
         .iter()
         .filter_map(port)
         .filter(|p| !p.published.is_empty())
-        .collect();
+        .collect()
+}
+
+/// Host ports that two services both take, as shown.
+pub(super) fn shared(one: &[Value], other: &[Value]) -> Vec<(String, String)> {
+    let other = published(other);
+    let mut found = Vec::new();
+    for a in published(one) {
+        for b in &other {
+            if a.protocol == b.protocol && same_host_port(&a, b) && a.addresses_overlap(b) {
+                found.push((a.shown(), b.shown()));
+            }
+        }
+    }
+    found
+}
+
+/// The entries without a host address, which Docker opens on all of them.
+pub(super) fn open(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(port)
+        .filter(|p| p.ip.is_empty())
+        .map(|p| p.shown())
+        .collect()
+}
+
+/// What is wrong with the ports of one service; `merged` adds what only a merge of files makes likely.
+pub(super) fn doubled(entries: &[Value], merged: bool) -> Vec<String> {
+    let ports = published(entries);
     let mut found = Vec::new();
     for (index, first) in ports.iter().enumerate() {
         for second in ports.iter().skip(index + 1) {

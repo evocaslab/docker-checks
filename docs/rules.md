@@ -325,7 +325,7 @@ Fix: Fix what the message names: declare it, or give both services the same prof
 
 **an override that adds a port** (weight 60, basis: [source](https://docs.docker.com/reference/compose-file/merge/), auto-fix: none, since 0.1.0)
 
-In the merged model one host port is published twice, or a port stays open on all addresses beside a narrower entry from another file.
+In the merged model one host port is published twice, by one service or by two that run together, or a port stays open on all addresses beside a narrower entry from another file.
 
 An override adds to `ports`; it replaces the list only with `!override`.
 
@@ -367,9 +367,45 @@ services:
 
 Fix: Write `ports: !override` in the override, or remove the entry from the base file.
 
+## compose-ports-open
+
+**a port open on every address** (weight 20, basis: [source](https://docs.docker.com/engine/network/port-publishing/), auto-fix: none, since 0.1.0)
+
+A port is published without a host address. This is a warning: it does not fail the run.
+
+Docker then opens it on every address of the host, past the rules of many host firewalls.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    ports: ["8080:80"]
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    ports: ["127.0.0.1:8080:80"]
+```
+
+Fix: Write `127.0.0.1:8080:80`, or `0.0.0.0:8080:80` when everyone is meant to reach it.
+
 ## compose-limits
 
-**limits for long-running services** (weight 40, basis: [source](https://docs.docker.com/engine/logging/drivers/json-file/), auto-fix: none, since 0.1.0, options: `one-shot`)
+**limits for long-running services** (weight 40, basis: [source](https://docs.docker.com/engine/logging/drivers/json-file/), auto-fix: none, since 0.1.0, options: `one-shot`, `off-profiles`)
 
 A service that keeps running has no memory limit, no process limit or no cap on its log size.
 
@@ -395,7 +431,7 @@ services:
       driver: local
 ```
 
-Fix: Set `mem_limit`, `pids_limit` and `logging` with the `local` driver or `max-size`; name a job that runs once with `restart: "no"` or the option `one-shot`.
+Fix: Set `mem_limit`, `pids_limit` and `logging` with the `local` driver or `max-size`; name a job that runs once with `restart: "no"` or the option `one-shot`. A service in only the `never` profile (option `off-profiles`) is left out.
 
 ## compose-ready
 

@@ -254,6 +254,20 @@ impl Service {
         self.once
     }
 
+    /// Every profile it has is one of `profiles`, so it runs only when one of them is on.
+    #[must_use]
+    pub fn only_in(&self, profiles: &[String]) -> bool {
+        !self.profiles.is_empty() && self.profiles.iter().all(|p| profiles.contains(p))
+    }
+
+    /// One command can start both without naming two different profiles.
+    #[must_use]
+    pub fn runs_with(&self, other: &Self) -> bool {
+        self.profiles.is_empty()
+            || other.profiles.is_empty()
+            || self.profiles.iter().any(|p| other.profiles.contains(p))
+    }
+
     /// The limits it lacks.
     #[must_use]
     pub fn missing_limits(&self) -> Vec<&'static str> {
@@ -305,6 +319,16 @@ impl Model {
         model
     }
 
+    /// The services with nothing to run, as in a fragment that another file completes.
+    #[must_use]
+    pub fn fragments(&self) -> BTreeSet<String> {
+        self.services
+            .iter()
+            .filter(|(_, service)| !service.runnable)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// The references that nothing in this model answers, by service.
     #[must_use]
     pub fn broken_references(&self) -> Vec<(String, String)> {
@@ -320,7 +344,8 @@ impl Model {
                 .map(|(target, _)| target)
                 .filter(|target| !service.optional.contains(*target))
                 .chain(service.network_of.as_ref());
-            for target in needed {
+            // A name with a variable is not known without interpolation.
+            for target in needed.filter(|target| !target.contains('$')) {
                 if !self.services.contains_key(target) {
                     say(format!(
                         "needs the service `{target}`, which is not declared or is in a profile that is off"
@@ -334,7 +359,8 @@ impl Model {
                 ("config", &service.configs, &self.configs),
             ] {
                 for target in used {
-                    if !(declared.contains(target) || kind == "network" && target == "default") {
+                    let known = declared.contains(target) || target.contains('$');
+                    if !(known || kind == "network" && target == "default") {
                         say(format!("uses the {kind} `{target}`, which is not declared"));
                     }
                 }
