@@ -59,6 +59,68 @@ fn exit_codes_and_text() {
     assert!(out.contains("Missing: not checked"), "{out}");
 }
 
+/// Run `check` with no file named, where `git ls-files` lists `listed` (`None`: git fails).
+fn check_unnamed(files: &[&str], listed: Option<&str>) -> (i32, String, String) {
+    let dir = tempfile::tempdir().unwrap();
+    for name in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, BAD).unwrap();
+    }
+    let script = listed.map_or_else(
+        || "exit 128".to_owned(),
+        |names| format!("printf '{names}'"),
+    );
+    stub(dir.path(), "git", &script);
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("check")
+        .args(ALONE)
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    (
+        output.status.code().unwrap(),
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    )
+}
+
+#[test]
+fn without_a_named_file_every_dockerfile_is_checked() {
+    let files = [
+        "Dockerfile",
+        "api/Dockerfile.dev",
+        "api/Dockerfile.dev.dockerignore",
+        "web/app.Dockerfile",
+    ];
+    // `gone/Dockerfile` is deleted but still in git's index.
+    let listed = r"web/app.Dockerfile\0api/Dockerfile.dev\0api/Dockerfile.dev.dockerignore\0gone/Dockerfile\0README.md\0";
+    let (code, out, _) = check_unnamed(&files, Some(listed));
+    assert_eq!(code, 1, "{out}");
+    for name in ["Dockerfile", "api/Dockerfile.dev", "web/app.Dockerfile"] {
+        assert!(
+            out.lines()
+                .any(|line| line.starts_with(&format!("{name}:1: build-base-pin"))),
+            "{name}: {out}"
+        );
+    }
+    assert!(!out.contains("dockerignore"), "{out}");
+    assert!(!out.contains("gone"), "{out}");
+    assert!(out.contains("3 file(s)"), "{out}");
+}
+
+#[test]
+fn without_git_only_the_dockerfile_here_is_checked_and_that_is_said() {
+    let (code, out, err) = check_unnamed(&["Dockerfile", "api/Dockerfile"], None);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("1 file(s)"), "{out}");
+    assert!(err.contains("only ./Dockerfile is checked"), "{err}");
+    let (code, out, _) = check_unnamed(&[], Some(""));
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("Dockerfile: not checked"), "{out}");
+}
+
 #[test]
 fn a_missing_tool_is_named_and_never_passes() {
     let (code, out) = check(GOOD, &[], &[]);
