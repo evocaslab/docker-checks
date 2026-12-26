@@ -403,6 +403,186 @@ services:
 
 Fix: Write `127.0.0.1:8080:80`, or `0.0.0.0:8080:80` when everyone is meant to reach it.
 
+## compose-privileged
+
+**no privileged containers** (weight 90, basis: [source](https://docs.docker.com/reference/cli/docker/container/run/#privileged), auto-fix: none, since 0.1.0)
+
+A service sets `privileged: true`.
+
+A privileged container gets every capability and the devices of the host, so what runs in it can take the host over.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    privileged: true
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    devices: ["/dev/fuse"]
+    cap_add: [NET_ADMIN]
+```
+
+Fix: Remove the line and give only what is needed, with `devices` and `cap_add`.
+
+## compose-engine-socket
+
+**no engine socket in a container** (weight 90, basis: [source](https://docs.docker.com/engine/security/#docker-daemon-attack-surface), auto-fix: none, since 0.1.0)
+
+A service mounts the socket of Docker or Podman, or a host folder that holds it (`/`, `/var`, `/run`, `/var/run` and the like), or sets `use_api_socket`.
+
+Whoever reaches the socket can start any container on the host, so it is control of the host; a read-only mount still carries requests.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    volumes: ["/var/run/web:/var/run/web"]
+```
+
+Fix: Remove the mount. A service that has to drive the engine gets a proxy that allows only the calls it needs, or a skip with a reason, as does a mount of host files by an image whose user cannot open the socket.
+
+## compose-cap-add
+
+**no capability that reaches the host** (weight 70, basis: [source](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities), auto-fix: none, since 0.1.0)
+
+`cap_add` has `ALL`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO` or `DAC_READ_SEARCH`. Other additions, such as `NET_ADMIN`, raise nothing.
+
+Each of these lets a process act on the host: mount file systems, load kernel modules, reach raw devices or read any file.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    cap_add: [SYS_ADMIN]
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    cap_add: [NET_BIND_SERVICE]
+```
+
+Fix: Remove it, or name the narrower capability that the program needs.
+
+## compose-cap-drop
+
+**drop the default capabilities** (weight 20, basis: [source](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html), auto-fix: none, since 0.1.0)
+
+A service has no `cap_drop`. This is a warning: it does not fail the run.
+
+Docker gives every container a set of capabilities, such as `NET_RAW` and `CHOWN`, that most programs never use.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    cap_drop: [ALL]
+```
+
+Fix: Add `cap_drop: [ALL]`, then `cap_add` what the service turns out to need.
+
+## compose-read-only
+
+**a read-only root file system** (weight 20, basis: [source](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html), auto-fix: none, since 0.1.0)
+
+A service does not set `read_only: true`. This is a warning: it does not fail the run.
+
+A program that was broken into can change its own files and add tools.
+
+Raises it:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+```
+
+Does not:
+
+```yaml
+services:
+  web:
+    image: example.com/web:1
+    mem_limit: 256m
+    pids_limit: 100
+    logging:
+      driver: local
+    read_only: true
+    tmpfs: [/tmp]
+```
+
+Fix: Set `read_only: true` and give the paths it writes a volume or a `tmpfs`.
+
 ## compose-limits
 
 **limits for long-running services** (weight 40, basis: [source](https://docs.docker.com/engine/logging/drivers/json-file/), auto-fix: none, since 0.1.0, options: `one-shot`, `off-profiles`)

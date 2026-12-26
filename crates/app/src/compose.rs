@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use anyhow::bail;
 use docker_checks_core::compose::{
-    ADVICE, CONFIG, Found, LIMITS, MODEL_RULES, Model, OBSOLETE, Options, Place, Source, check,
+    ADVICE, CONFIG, Found, LIMITS, MODEL_RULES, Model, OBSOLETE, Options, Place, Source,
+    WHOLE_SERVICE, check,
 };
 use docker_checks_core::entry;
 use docker_checks_core::policy::{Policy, Usage};
@@ -428,7 +429,7 @@ fn judge_model(
         together: !chosen.is_empty(),
     };
     for found in check(&widest, members.merges(), options) {
-        if found.rule != LIMITS || !fragments.contains(&found.service) {
+        if !WHOLE_SERVICE.contains(&found.rule) || !fragments.contains(&found.service) {
             members.place(&found);
         }
     }
@@ -437,7 +438,8 @@ fn judge_model(
             "`{service}` has neither `image` nor `build`, as in a fragment of another file; declare the \
              combination to judge it"
         );
-        members.unknown(&[CONFIG, LIMITS], &why);
+        members.unknown(&[CONFIG], &why);
+        members.unknown(&WHOLE_SERVICE, &why);
     }
 }
 

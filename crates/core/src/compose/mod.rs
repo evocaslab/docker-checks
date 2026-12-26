@@ -3,6 +3,7 @@
 
 mod model;
 mod ports;
+mod rights;
 mod source;
 
 use std::collections::BTreeMap;
@@ -23,13 +24,48 @@ pub const OBSOLETE: &str = "compose-obsolete";
 /// A port published without a host address.
 pub const PORTS_OPEN: &str = "compose-ports-open";
 
+/// A privileged container.
+pub const PRIVILEGED: &str = "compose-privileged";
+/// A container that is given the engine's socket.
+pub const ENGINE_SOCKET: &str = "compose-engine-socket";
+/// An added capability that reaches the host.
+pub const CAP_ADD: &str = "compose-cap-add";
+/// A service that drops no capability.
+pub const CAP_DROP: &str = "compose-cap-drop";
+/// A service with a writable root file system.
+pub const READ_ONLY: &str = "compose-read-only";
+
 /// The rules whose findings are warnings: they do not fail a run.
-pub const ADVICE: [&str; 1] = [PORTS_OPEN];
+pub const ADVICE: [&str; 3] = [PORTS_OPEN, CAP_DROP, READ_ONLY];
 
 /// Every Compose rule, in report order.
-pub const RULES: [&str; 6] = [CONFIG, MERGE_PORTS, PORTS_OPEN, LIMITS, READY, OBSOLETE];
+pub const RULES: [&str; 11] = [
+    CONFIG,
+    MERGE_PORTS,
+    PORTS_OPEN,
+    PRIVILEGED,
+    ENGINE_SOCKET,
+    CAP_ADD,
+    CAP_DROP,
+    READ_ONLY,
+    LIMITS,
+    READY,
+    OBSOLETE,
+];
 /// The rules that need the merged model.
-pub const MODEL_RULES: [&str; 4] = [MERGE_PORTS, PORTS_OPEN, LIMITS, READY];
+pub const MODEL_RULES: [&str; 9] = [
+    MERGE_PORTS,
+    PORTS_OPEN,
+    PRIVILEGED,
+    ENGINE_SOCKET,
+    CAP_ADD,
+    CAP_DROP,
+    READ_ONLY,
+    LIMITS,
+    READY,
+];
+/// The rules that a fragment of another file cannot be judged by: what it lacks may be there.
+pub const WHOLE_SERVICE: [&str; 3] = [LIMITS, CAP_DROP, READ_ONLY];
 
 /// Image names of databases; the last part of an image name, or more of it.
 const DATABASES: [&str; 17] = [
@@ -59,7 +95,7 @@ pub struct Options<'a> {
     pub one_shot: &'a [String],
     /// `compose-ready`: more image names that are databases.
     pub databases: &'a [String],
-    /// `compose-limits`: profiles that mean a service is not run.
+    /// Advice and limits: profiles that mean a service is not run.
     pub off_profiles: &'a [String],
     /// Every service of the model is started together, whatever its profiles: the combination names them.
     pub together: bool,
@@ -115,6 +151,7 @@ pub fn check(model: &Model, merged: bool, options: Options<'_>) -> Vec<Found> {
                 });
             }
         }
+        found.extend(rights(name, service, off));
         let missing = service.missing_limits();
         if !off && !one_shot && !missing.is_empty() {
             found.push(Found {
@@ -128,6 +165,23 @@ pub fn check(model: &Model, merged: bool, options: Options<'_>) -> Vec<Found> {
     found.extend(shared_ports(&model.services, options));
     found.extend(ready(&model.services, options));
     found
+}
+
+/// What a service may do to its host. A risk counts in every profile, advice where the service is run.
+fn rights(name: &str, service: &Service, off: bool) -> impl Iterator<Item = Found> {
+    service
+        .rights
+        .iter()
+        .filter(move |right| !(off && right.is_advice()))
+        .map(move |right| {
+            let (rule, place, what) = right.finding();
+            Found {
+                rule,
+                service: name.to_owned(),
+                place,
+                detail: format!("`{name}` {what}"),
+            }
+        })
 }
 
 /// Two services that run together and take one host port.
@@ -271,13 +325,16 @@ fn ready(services: &BTreeMap<String, Service>, options: Options<'_>) -> Vec<Foun
 
 #[cfg(test)]
 mod tests {
-    use super::{LIMITS, MERGE_PORTS, Model, Options, PORTS_OPEN, READY, check, is_database};
+    use super::{
+        ADVICE, CAP_ADD, CAP_DROP, ENGINE_SOCKET, LIMITS, MERGE_PORTS, Model, Options, PRIVILEGED,
+        READ_ONLY, READY, check, is_database,
+    };
 
     fn rules(json: &str, merged: bool) -> Vec<(&'static str, String)> {
         let model = Model::parse(json.as_bytes()).unwrap();
         check(&model, merged, Options::default())
             .into_iter()
-            .filter(|f| f.rule != PORTS_OPEN)
+            .filter(|f| !ADVICE.contains(&f.rule))
             .map(|f| (f.rule, f.service))
             .collect()
     }
@@ -349,6 +406,39 @@ mod tests {
             }}}}"#
         );
         assert_eq!(rules(&json, false), [(MERGE_PORTS, "b".to_owned())]);
+    }
+
+    #[test]
+    fn a_risk_counts_in_every_profile_and_advice_where_a_service_runs() {
+        let json = format!(
+            r#"{{"services":{{
+              "a":{{{CAPPED},"privileged":true,"volumes":["/var/run:/r"],"use_api_socket":true,
+                    "profiles":["never"]}},
+              "b":{{{CAPPED},"cap_add":["SYS_ADMIN"],"cap_drop":["ALL"],"read_only":true}},
+              "c":{{{CAPPED}}},
+              "d":{{{CAPPED},"provider":{{"type":"x"}}}}
+            }}}}"#
+        );
+        let model = Model::parse(json.as_bytes()).unwrap();
+        let off = ["never".to_owned()];
+        let options = Options {
+            off_profiles: &off,
+            ..Options::default()
+        };
+        let found: Vec<(&str, String)> = check(&model, false, options)
+            .into_iter()
+            .map(|f| (f.rule, f.service))
+            .collect();
+        let expected = [
+            (PRIVILEGED, "a"),
+            (ENGINE_SOCKET, "a"),
+            (ENGINE_SOCKET, "a"),
+            (CAP_ADD, "b"),
+            (CAP_DROP, "c"),
+            (READ_ONLY, "c"),
+        ]
+        .map(|(rule, service)| (rule, service.to_owned()));
+        assert_eq!(found, expected);
     }
 
     #[test]
