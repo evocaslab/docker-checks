@@ -1,6 +1,7 @@
 //! `docker-checks`: check Dockerfiles and Compose files and report everything in one format.
 
 mod compose;
+mod discover;
 mod external;
 mod findings;
 mod fix;
@@ -56,7 +57,7 @@ enum Command {
 
 #[derive(clap::Args)]
 struct Check {
-    /// The Dockerfiles; `./Dockerfile` when none is named.
+    /// The Dockerfiles; every one in this folder and below that git does not ignore when none is named.
     files: Vec<PathBuf>,
     #[command(flatten)]
     report: Report,
@@ -195,7 +196,14 @@ fn check(args: Check) -> anyhow::Result<(String, u8)> {
         without,
     } = args;
     if files.is_empty() {
-        files.push(PathBuf::from("Dockerfile"));
+        let (found, listed) = discover::dockerfiles();
+        files = found;
+        if !listed {
+            writeln!(
+                std::io::stderr(),
+                "docker-checks: git lists no files here, so only ./Dockerfile is checked; name the others"
+            )?;
+        }
     }
     let tools = external::Tools {
         buildx: !without.no_buildx,
