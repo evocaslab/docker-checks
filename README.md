@@ -38,12 +38,13 @@ cargo install --git https://github.com/evocaslab/docker-checks --locked docker-c
 ```
 
 `docker-checks --version` prints the version and the commit it was built from. The `compose` command below is not in
-v0.1.0: build from source to use it.
+v0.1.0, and there `check` without a file name reads `./Dockerfile` only: build from source to use them.
 
 ## Quick start
 
 ```bash
-docker-checks check Dockerfile
+docker-checks check              # every Dockerfile here and below that git does not ignore
+docker-checks check Dockerfile   # only this one
 ```
 
 `docker` with buildx and `hadolint` are optional to have installed, but never silently skipped: a missing or failing
