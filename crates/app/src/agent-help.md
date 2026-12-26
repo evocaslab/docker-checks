@@ -8,6 +8,9 @@
     docker-checks explain ID
     docker-checks agent-help
 
+`check` without FILES takes every Dockerfile here and below that git does not ignore (`--fix` too); outside a git
+repository only ./Dockerfile, said on stderr.
+
 Exit codes: 0 clean, 1 findings, 2 a file or a wanted tool was not checked (never call that clean).
 
 `compose` checks the merged model of `docker compose config` (FILES are one combination; without any, the declared

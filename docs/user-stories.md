@@ -25,6 +25,8 @@ goal: stop a bad Dockerfile from landing
 why: so that a broken rule is seen before it is merged
 status: built
 accept:
+  - gwt: "Given a repository with several Dockerfiles, when I run `docker-checks check` without a name, then every one is checked."
+    test: without_a_named_file_every_dockerfile_is_checked
   - gwt: "Given a Dockerfile with an unpinned base, when I run `docker-checks check`, then it names the line and rule and exits 1."
     test: exit_codes_and_text
 proof:
