@@ -9,6 +9,10 @@ New:
   interpolated or fetched, Compose's own text is never printed, and without Docker Compose the model rules are
   `unknown`.
 - A logo, a favicon for the docs page and colour tokens, built from `brand/brand.yaml`.
+- **`check` without a file name checks every Dockerfile** in the folder and below that git does not ignore
+  (`Dockerfile`, `Dockerfile.*`, `Containerfile`, `*.Dockerfile`), and `--fix` fixes them. It checked `./Dockerfile`
+  only and did not say that there were others. Name `Dockerfile` for the old behaviour. Outside a git repository it is
+  still `./Dockerfile`, and that is said.
 
 Rules that report more than before:
 
