@@ -12,22 +12,33 @@ two kinds of rules of its own (the runtime stage, and build caching and pinning)
 `docker buildx build --check` and [hadolint](https://github.com/hadolint/hadolint), all in one format. Nothing is
 built.
 
-Status: alpha. The name may still change, and nothing is published or released yet. Why this tool: [WHY.md](WHY.md).
+Status: alpha, first release [v0.1.0](https://github.com/evocaslab/docker-checks/releases/tag/v0.1.0). The name may
+still change. Why this tool: [WHY.md](WHY.md).
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). What people use it for: [docs/user-stories.md](docs/user-stories.md).
 Name and look: [docs/brand.md](docs/brand.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 Decisions: [docs/decisions/](docs/decisions/README.md).
 
 ## Install
 
-With Rust 1.100 or newer:
+On Linux x86-64, take the released binary:
+
+```bash
+base=https://github.com/evocaslab/docker-checks/releases/download/v0.1.0
+curl -fLO "$base/docker-checks-v0.1.0-linux-x86_64.tar.gz"
+curl -fLO "$base/SHA256SUMS"
+sha256sum --ignore-missing -c SHA256SUMS
+tar -xzf docker-checks-v0.1.0-linux-x86_64.tar.gz
+install -Dm755 docker-checks ~/.local/bin/docker-checks
+```
+
+Elsewhere, or for what is newer than the release, build it with Rust 1.100 or newer (it is not on crates.io):
 
 ```bash
 cargo install --git https://github.com/evocaslab/docker-checks --locked docker-checks
 ```
 
-No release is tagged yet and the crate is not on crates.io. From the first release on, add `--tag v<version>`,
-or take the Linux x86_64 binary and its `SHA256SUMS` from the releases page. `docker-checks --version` prints
-the version and the commit it was built from.
+`docker-checks --version` prints the version and the commit it was built from. The `compose` command below is not in
+v0.1.0: build from source to use it.
 
 ## Quick start
 
