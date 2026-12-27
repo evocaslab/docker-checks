@@ -13,6 +13,9 @@ use crate::shell;
 /// Why a file cannot be read as a Dockerfile.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
+    /// No instruction starts a stage.
+    #[error("no FROM instruction, so this is not a whole Dockerfile")]
+    NoStage,
     /// A heredoc has no terminator line.
     #[error("line {line}: heredoc {name} is not terminated")]
     Heredoc {

@@ -400,6 +400,18 @@ pub(super) fn set_vars(instruction: &Instruction, vars: &mut Vars, global: &Vars
     }
 }
 
+/// The external image a `COPY` takes files from. A plain word that is no stage may be a build context, so it is not one.
+fn copied_image<'a>(
+    instruction: &'a Instruction,
+    stages: &HashMap<String, usize>,
+) -> Option<&'a str> {
+    let (flags, _) = instruction.split_flags();
+    let from = flags.iter().find_map(|flag| flag.strip_prefix("--from="))?;
+    let image = from.trim_matches(['"', '\'']);
+    (image.contains(['/', ':', '@']) && !stages.contains_key(&image.to_ascii_lowercase()))
+        .then_some(image)
+}
+
 /// True for `name:tag@sha256:<64 hex>`.
 fn is_pinned(image: &str) -> bool {
     DIGEST
@@ -503,6 +515,18 @@ pub(super) fn check(file: &Dockerfile, caches: &mut Caches) -> Vec<Candidate> {
                             .into_iter()
                             .map(|(rule, detail, edit)| (index, rule, detail, edit)),
                     );
+                }
+            }
+            "COPY" => {
+                if let Some(image) = copied_image(instruction, &named)
+                    && !is_pinned(image)
+                {
+                    found.push((
+                        index,
+                        Rule::BasePin,
+                        format!("COPY --from={image} is not pinned by tag and digest"),
+                        None,
+                    ));
                 }
             }
             // A later build may mount the same cache; its id cannot be changed from here.

@@ -46,6 +46,15 @@ fn run(text: &str, tools: &[(&str, &str)], args: &[&str]) -> (i32, String) {
 }
 
 #[test]
+fn a_file_that_is_no_dockerfile_is_not_a_pass() {
+    for text in ["", "# nothing yet\n", "hello world\n", "ARG A=1\nRUN x\n"] {
+        let (code, out) = check(text, &[], &ALONE);
+        assert_eq!(code, 2, "{text:?}: {out}");
+        assert!(out.contains("Dockerfile: not checked: no FROM"), "{out}");
+    }
+}
+
+#[test]
 fn exit_codes_and_text() {
     let (code, out) = check(GOOD, &[], &ALONE);
     assert_eq!(code, 0, "{out}");

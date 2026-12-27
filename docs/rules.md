@@ -32,7 +32,7 @@ Fix: Use distroless, scratch or Wolfi, or say why not: `# runtime-base: <reason>
 
 **no root at runtime** (weight 70, basis: [source](https://docs.docker.com/build/building/best-practices/#user), auto-fix: none, since 0.1.0)
 
-The last stage runs as root: no USER, or USER root or 0.
+The last stage runs as root: no USER, USER root or 0, or a USER from an ARG without a value.
 
 A process that escapes a root container is root.
 
@@ -232,7 +232,7 @@ Fix: Add `id=<project>-target` to the target dir mount.
 
 **pinned base** (weight 60, basis: [source](https://docs.docker.com/build/building/best-practices/#pin-base-image-versions), auto-fix: none, since 0.1.0)
 
-An external base image has no tag with a digest.
+An external image, a base or one named by COPY --from, has no tag with a digest.
 
 A moving tag changes the build without a change in the repository.
 

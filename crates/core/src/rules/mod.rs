@@ -119,6 +119,10 @@ type Candidate = (usize, Rule, String, Option<Edit>);
 /// [`ParseError`] when the text cannot be read as a Dockerfile.
 pub fn scan(text: &str, also_minimal: &[String]) -> Result<Scan, ParseError> {
     let file = parse(text)?;
+    // no rule can break without a stage, and that is not a pass
+    if !file.instructions.iter().any(|i| i.keyword == "FROM") {
+        return Err(ParseError::NoStage);
+    }
     let mut candidates = runtime::check(&file, also_minimal);
     let mut caches = build::Caches::default();
     candidates.extend(build::check(&file, &mut caches));

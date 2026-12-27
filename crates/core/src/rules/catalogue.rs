@@ -83,7 +83,7 @@ pub static CATALOGUE: [Entry; 24] = [
     Entry {
         id: "runtime-root",
         name: "no root at runtime",
-        what: "The last stage runs as root: no USER, or USER root or 0.",
+        what: "The last stage runs as root: no USER, USER root or 0, or a USER from an ARG without a value.",
         why: "A process that escapes a root container is root.",
         bad: "FROM scratch\nENTRYPOINT [\"/app\"]\n",
         good: "FROM scratch\nUSER 10001:10001\nENTRYPOINT [\"/app\"]\n",
@@ -216,7 +216,7 @@ pub static CATALOGUE: [Entry; 24] = [
     Entry {
         id: "build-base-pin",
         name: "pinned base",
-        what: "An external base image has no tag with a digest.",
+        what: "An external image, a base or one named by COPY --from, has no tag with a digest.",
         why: "A moving tag changes the build without a change in the repository.",
         bad: concat!("FROM debian:trixie-slim AS build\n", app!()),
         good: concat!(build!(), app!()),
