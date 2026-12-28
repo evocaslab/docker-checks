@@ -7,6 +7,12 @@
 
 **One report: Dockerfile rules, BuildKit checks and hadolint. Compose rules too.**
 
+<!-- dossier:readme-badges:start -->
+
+[![CI](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml/badge.svg)](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/evocaslab/docker-checks)](https://github.com/evocaslab/docker-checks/releases/latest) [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/evocaslab/docker-checks/blob/HEAD/LICENSE) ![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue)
+
+<!-- dossier:readme-badges:end -->
+
 `docker-checks` reads Dockerfiles and reports what would make the image larger, slower to build or less safe. It adds
 two kinds of rules of its own (the runtime stage, and build caching and pinning) to the findings of
 `docker buildx build --check` and [hadolint](https://github.com/hadolint/hadolint), all in one format. Nothing is
