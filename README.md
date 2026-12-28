@@ -37,7 +37,17 @@ tar -xzf docker-checks-v0.1.0-linux-x86_64.tar.gz
 install -Dm755 docker-checks ~/.local/bin/docker-checks
 ```
 
-Elsewhere, or for what is newer than the release, build it with Rust 1.100 or newer (it is not on crates.io):
+Elsewhere, build the release with Rust 1.100 or newer (it is not on crates.io):
+
+<!-- dossier:readme-install:start -->
+
+```bash
+cargo install --locked --git https://github.com/evocaslab/docker-checks --tag v0.1.0 docker-checks
+```
+
+<!-- dossier:readme-install:end -->
+
+For what is newer than the release, build the default branch:
 
 ```bash
 cargo install --git https://github.com/evocaslab/docker-checks --locked docker-checks
