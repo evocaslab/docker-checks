@@ -9,7 +9,7 @@
 
 <!-- dossier:readme-badges:start -->
 
-[![CI](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml/badge.svg)](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/evocaslab/docker-checks)](https://github.com/evocaslab/docker-checks/releases/latest) [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/evocaslab/docker-checks/blob/HEAD/LICENSE) ![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue)
+[![CI](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml/badge.svg)](https://github.com/evocaslab/docker-checks/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/tag/evocaslab/docker-checks?sort=semver&label=release)](https://github.com/evocaslab/docker-checks/tags) [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](https://github.com/evocaslab/docker-checks/blob/HEAD/LICENSE) ![MSRV 1.100](https://img.shields.io/badge/MSRV-1.100-blue)
 
 <!-- dossier:readme-badges:end -->
 
