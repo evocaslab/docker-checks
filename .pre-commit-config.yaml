@@ -60,3 +60,11 @@ repos:
         language: system
         files: \.(rs|toml)$|^Cargo\.lock$
         pass_filenames: false
+      - id: dev-flow
+        # The rules of dev-flow.toml and the "Development flow" lines of AGENTS.md.
+        name: dev-flow
+        entry: tierline check
+        language: python
+        additional_dependencies: ["evocaslab-tierline==0.5.0"]
+        pass_filenames: false
+        always_run: true

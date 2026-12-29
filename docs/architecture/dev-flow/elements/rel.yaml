@@ -1,0 +1,6 @@
+id: rel
+kind: component
+name: "Release tag"
+tags: [tier, final]
+lane: Release
+description: "A vX.Y.Z tag on main; pushing it starts the workflow release, which builds it."
