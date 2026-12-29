@@ -56,3 +56,15 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
+
+  # The one check a branch rule requires: it reports red when any job above did not succeed.
+  gate:
+    if: always()
+    needs: [test, deny]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: test "$RESULTS" = "success success"
