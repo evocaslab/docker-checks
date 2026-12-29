@@ -1,0 +1,30 @@
+# Runs the `dev-flow` hook on every pull request and on `main`: `dev-flow.toml` and AGENTS.md must agree.
+# The token is read-only, there are no secrets, and each action is pinned to a commit.
+name: dev-flow
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dev-flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install just, which the check reads the justfile with
+        run: uv tool install rust-just==1.59.0
+      - name: Check the development flow
+        run: uvx prek@0.6.1 run dev-flow --all-files

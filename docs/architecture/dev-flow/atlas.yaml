@@ -1,0 +1,8 @@
+# This repo's path from commit to main as an Atlas model (docs/dev-flow.md). Hand-written.
+format: atlas/0
+workspace: dev-flow
+title: "docker-checks dev flow: tiers and checks"
+sources:
+  - {repo: evocaslab/docker-checks, path: ., model: docs/architecture/dev-flow/}
+imports: []
+exports: []
