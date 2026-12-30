@@ -40,7 +40,7 @@ repos:
 
   # The generated README blocks are current: `dossier readme --write` refreshes them.
   - repo: https://github.com/evocaslab/dossier
-    rev: a982996a5422b47c882f6fae5a9559a05dd0d51d # v0.9.0
+    rev: 5973e4261d9111ed0c46fdd5fa2c02802920d339 # archive/superseded/dependabot-github_actions-astral-sh-setup-uv-10.4.0
     hooks:
       - id: dossier
         name: dossier readme-current
