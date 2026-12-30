@@ -18,6 +18,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # dossier's `archive/superseded/*` tags end in another tool's version (`...setup-uv-10.4.0`), which Dependabot
+    # reads as a dossier release. Real releases are 0.x; drop this when dossier reaches 1.0.
+    ignore:
+      - dependency-name: https://github.com/evocaslab/dossier
+        versions: [">= 1.0.0"]
     groups:
       minor-and-patch:
         update-types:
