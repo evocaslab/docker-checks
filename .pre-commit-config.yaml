@@ -40,7 +40,7 @@ repos:
 
   # The generated README blocks are current: `dossier readme --write` refreshes them.
   - repo: https://github.com/evocaslab/dossier
-    rev: a982996a5422b47c882f6fae5a9559a05dd0d51d # v0.9.0
+    rev: 1e760f1c8ee5cbb83e2d43258864e3ece9cb40d1 # v0.10.0
     hooks:
       - id: dossier
         name: dossier readme-current
