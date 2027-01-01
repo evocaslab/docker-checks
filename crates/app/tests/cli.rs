@@ -201,6 +201,34 @@ fn a_failing_tool_never_passes() {
 }
 
 #[test]
+fn a_tool_that_cannot_be_executed_is_reported_as_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("Dockerfile"), GOOD).unwrap();
+    let hadolint = dir.path().join("hadolint");
+    fs::write(&hadolint, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&hadolint, fs::Permissions::from_mode(0o644)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .args(["check", "--no-buildx"])
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{out}");
+    assert!(out.contains("hadolint not run: failed:"), "{out}");
+}
+
+#[test]
+fn an_unterminated_heredoc_is_reported_as_not_checked() {
+    let (code, out) = check("RUN <<EOF\nx\n", &[], &ALONE);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("Dockerfile: not checked: line 1: heredoc EOF is not terminated"),
+        "{out}"
+    );
+}
+
+#[test]
 fn json_is_one_valid_check_result_per_line() {
     let args = ["--json", "--subject", "demo", "--no-buildx"];
     let (code, out) = check(BAD, &[], &args);
