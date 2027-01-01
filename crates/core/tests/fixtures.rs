@@ -158,7 +158,7 @@ fn a_config_skip_without_a_reason_is_ignored_and_reported() {
         &mut usage,
     );
     assert!(judged.kept.iter().any(|f| f.rule == Rule::BasePin));
-    assert!(judged.skipped.is_empty());
+    assert_eq!(judged.skipped.len(), 0);
     let (config_problems, _) = policy.problems(&usage);
     let problems: Vec<_> = config_problems
         .iter()
