@@ -449,3 +449,28 @@ fn a_skip_of_a_rule_nobody_knows_is_unused() {
         assert!(out.contains("skip-unused"), "{name}: {out}");
     }
 }
+
+#[test]
+fn missing_config_file_fails_with_exit_code_two() {
+    let (code, _, err, _) = check_and_read(GOOD, &["--config", "missing.toml"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("missing.toml"), "{err}");
+}
+
+#[test]
+fn skip_meta_rules_cannot_be_skipped_or_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("c.toml");
+    let config_path = config.to_str().unwrap();
+    for rule in ["skip-no-reason", "skip-unused"] {
+        let skip = format!("{rule}:why");
+        let (code, _, err, _) = check_and_read(GOOD, &["--skip", &skip]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
+        let text = format!("[rules.{rule}]\nenabled = false\nreason = \"why\"\n");
+        fs::write(&config, text).unwrap();
+        let (code, _, err, _) = check_and_read(GOOD, &["--config", config_path]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
+    }
+}
