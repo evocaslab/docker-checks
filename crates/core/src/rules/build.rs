@@ -208,7 +208,14 @@ fn run_commands(instruction: &Instruction) -> Vec<Vec<String>> {
     {
         let shell = words.first().is_some_and(|w| w.ends_with("sh"));
         return match words.get(1).map(String::as_str) {
-            Some("-c" | "-ec") if shell && words.len() > 2 => {
+            // `-c`, alone or with other short options (`-ec`, `-lc`, `-ce`).
+            Some(flag)
+                if shell
+                    && words.len() > 2
+                    && flag.starts_with('-')
+                    && !flag.starts_with("--")
+                    && flag.contains('c') =>
+            {
                 shell::commands(&words.swap_remove(2))
             }
             _ => vec![words],
@@ -242,6 +249,8 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
                 .map(|at| at + 4)
                 .or_else(|| lower.ends_with(",id=").then_some(flag.len()));
             let options: HashMap<String, &str> = spec
+                // The whole value may be quoted, not only one option of it.
+                .trim_matches(['"', '\''])
                 .split(',')
                 .filter_map(|part| part.split_once('='))
                 .map(|(key, value)| (key.to_ascii_lowercase(), value.trim_matches(['"', '\''])))

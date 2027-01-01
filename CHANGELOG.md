@@ -23,6 +23,11 @@ Rules that report more than before:
 - `RUN <<\EOF` is read as a heredoc, so its body is judged.
 - `skip-unused` reports a skip comment that names no rule.
 - `compose-merge-ports` sees a port without a host port that stays open beside a narrower one.
+- The build rules read an exec-form `RUN` of a shell with `-lc` or `-ce`, as they did with `-c` and `-ec`.
+- `runtime-healthcheck` finds the program behind `env -u NAME` and `env -C DIR`.
+- A `--mount` whose whole value is quoted counts as a cache mount, so `build-cache-mount` no longer reports it.
+- A JSON Compose file that starts with spaces is checked, not skipped.
+- A port with an address and no host port is shown as `127.0.0.1::80`.
 
 Faster:
 
