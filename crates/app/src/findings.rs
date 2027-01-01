@@ -1,7 +1,11 @@
 //! What one run found, from the own rules and the external tools alike, after the policy.
 
 use std::fmt::Write as _;
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
 
 use docker_checks_core::policy::{Located, Policy, Problem, Skip, Usage};
 use docker_checks_core::{Scan, entry, scan};
@@ -12,6 +16,8 @@ use crate::fix;
 /// The weight of another tool's finding that fails the run, and of its advice.
 const EXTERNAL_WEIGHT: u8 = 50;
 const ADVICE_WEIGHT: u8 = 20;
+/// How many files the other tools look at together, at most: each call is a client of one Docker daemon.
+const MOST_AT_ONCE: usize = 8;
 
 /// A finding from any source.
 pub struct Item {
@@ -129,7 +135,7 @@ fn read(path: &Path, policy: &Policy) -> Result<(Scan, String), String> {
 
 fn check_file(
     path: &Path,
-    tools: Tools,
+    answers: Answers,
     policy: &Policy,
     usage: &mut Usage,
     subject: Option<&str>,
@@ -153,18 +159,16 @@ fn check_file(
         })
         .collect();
     let mut external = Vec::new();
-    if path.is_file() {
-        for tool in tools.wanted() {
-            let status = match external::run(tool, path) {
-                external::Answer::Ran(found) => {
-                    items.extend(found);
-                    Status::Ran
-                }
-                external::Answer::Missing => Status::Missing,
-                external::Answer::Failed(error) => Status::Failed(error),
-            };
-            external.push((tool, status));
-        }
+    for (tool, answer) in answers {
+        let status = match answer {
+            external::Answer::Ran(found) => {
+                items.extend(found);
+                Status::Ran
+            }
+            external::Answer::Missing => Status::Missing,
+            external::Answer::Failed(error) => Status::Failed(error),
+        };
+        external.push((tool, status));
     }
     // a name that is no rule counts as judged, so a skip of it is reported as unused
     let ran = |rule: &str| match rule.split_once('/') {
@@ -227,9 +231,55 @@ pub fn run(
     let mut usage = Usage::default();
     let results: Vec<FileResult> = files
         .iter()
-        .map(|file| check_file(file, tools, &policy, &mut usage, subject))
+        .zip(ask(files, tools))
+        .map(|(file, answers)| check_file(file, answers, &policy, &mut usage, subject))
         .collect();
     finish(results, &usage, tools, policy, config)
+}
+
+/// What the other tools say about one file.
+type Answers = Vec<(Tool, external::Answer)>;
+
+/// Ask the other tools about several files at a time, since each call mostly waits. The answers are in the order of
+/// `files`. Only a regular file is given to them.
+fn ask(files: &[PathBuf], tools: Tools) -> Vec<Answers> {
+    let next = AtomicUsize::new(0);
+    let workers = thread::available_parallelism()
+        .map_or(1, NonZero::get)
+        .clamp(2, MOST_AT_ONCE)
+        .min(files.len());
+    let (send, receive) = mpsc::channel();
+    let work = |send: mpsc::Sender<(usize, Answers)>| {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(path) = files.get(index) else {
+                return;
+            };
+            let answers: Answers = if path.is_file() {
+                tools
+                    .wanted()
+                    .map(|tool| (tool, external::run(tool, path)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if send.send((index, answers)).is_err() {
+                return;
+            }
+        }
+    };
+    let work = &work;
+    // The scope waits for every worker, and passes on a panic of one.
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            let send = send.clone();
+            scope.spawn(move || work(send));
+        }
+    });
+    drop(send);
+    let mut done: Vec<(usize, Answers)> = receive.into_iter().collect();
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, answers)| answers).collect()
 }
 
 /// Add what the policy itself has to say after every file was judged.

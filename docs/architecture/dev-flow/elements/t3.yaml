@@ -1,0 +1,6 @@
+id: t3
+kind: component
+name: "T3 flow check"
+tags: [tier, final]
+lane: Main
+description: "The workflow dev-flow, on a push to main and on pull requests: tierline check. A red run blocks a release tag, never a landing."

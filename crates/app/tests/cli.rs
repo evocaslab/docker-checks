@@ -59,6 +59,35 @@ fn exit_codes_and_text() {
     assert!(out.contains("Missing: not checked"), "{out}");
 }
 
+#[test]
+fn other_tools_look_at_several_files_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.Dockerfile", "b.Dockerfile"] {
+        fs::write(dir.path().join(name), GOOD).unwrap();
+    }
+    // Each call answers only once the call for the other file has started too.
+    stub(
+        dir.path(),
+        "docker",
+        r#": > "started.${5##*/}"
+tries=0
+while [ ! -e started.a.Dockerfile ] || [ ! -e started.b.Dockerfile ]; do
+    tries=$((tries + 1))
+    [ "$tries" -gt 100 ] && exit 1
+    /bin/sleep 0.05
+done
+echo '{"warnings":[]}'"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .args(["check", "--no-hadolint", "a.Dockerfile", "b.Dockerfile"])
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{out}");
+}
+
 /// Run `check` with no file named, where `git ls-files` lists `listed` (`None`: git fails).
 fn check_unnamed(files: &[&str], listed: Option<&str>) -> (i32, String, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -418,5 +447,30 @@ fn a_skip_of_a_rule_nobody_knows_is_unused() {
         let text = format!("# docker-checks: ignore={name} why\n{GOOD}");
         let (_, out) = check(&text, &[], &ALONE);
         assert!(out.contains("skip-unused"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn missing_config_file_fails_with_exit_code_two() {
+    let (code, _, err, _) = check_and_read(GOOD, &["--config", "missing.toml"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("missing.toml"), "{err}");
+}
+
+#[test]
+fn skip_meta_rules_cannot_be_skipped_or_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("c.toml");
+    let config_path = config.to_str().unwrap();
+    for rule in ["skip-no-reason", "skip-unused"] {
+        let skip = format!("{rule}:why");
+        let (code, _, err, _) = check_and_read(GOOD, &["--skip", &skip]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
+        let text = format!("[rules.{rule}]\nenabled = false\nreason = \"why\"\n");
+        fs::write(&config, text).unwrap();
+        let (code, _, err, _) = check_and_read(GOOD, &["--config", config_path]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
     }
 }

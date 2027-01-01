@@ -1,0 +1,6 @@
+id: t2
+kind: component
+name: "T2 landing gate"
+tags: [tier]
+lane: Land
+description: "The workflow ci on a pull request: the job gate reports red when a test or deny job did not succeed."

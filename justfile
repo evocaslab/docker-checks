@@ -16,6 +16,11 @@ q-check:
     cargo deny check
     prek run --all-files
 
+# Tag v<version> locally after the gate; pushing the tag is separate.
+[group('release')]
+release-tag version:
+    scripts/release/tag.sh "$1"
+
 # Scan the whole history for secrets.
 [group('quality')]
 q-secrets:

@@ -27,6 +27,11 @@ Rules that report more than before:
 - `skip-unused` reports a skip comment that names no rule.
 - `compose-merge-ports` sees a port without a host port that stays open beside a narrower one.
 
+Faster:
+
+- `check` asks `docker build --check` and hadolint about up to 8 files at a time, not one after another. The report is
+  the same and in the same order. On a repository with 14 Dockerfiles: from about 6 s to about 2 s.
+
 Other fixes:
 
 - `check` exits 2 for a path that is not a regular file, so `check /dev/stdin` and `check <(...)` do too; they

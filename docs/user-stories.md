@@ -1,7 +1,7 @@
 # User stories: docker-checks
 
 One entry per goal a person or agent reaches with `docker-checks`, with the Given/When/Then lines that confirm it.
-The code map is in [ARCHITECTURE.md](../ARCHITECTURE.md); the commands are in the [README](../README.md).
+The code map is in [ARCHITECTURE.md](../ARCHITECTURE.md); the commands are in [usage.md](usage.md).
 
 ## Index
 
