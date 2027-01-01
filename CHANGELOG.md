@@ -39,6 +39,7 @@ Other fixes:
 - `compose` does not ask Compose about a file that cannot be read, so it is not reported as broken.
 - The address family of `${IP:-127.0.0.1}` is that of its default.
 - `build-cache-mount` reports a tool once for one `RUN`.
+- A nested reference such as `${A:-${B:-scratch}}` is expanded to its value without a stray `}`.
 
 ## 0.1.0 - 2026-12-24
 

@@ -59,9 +59,22 @@ fn resolve(value: Option<&str>, operator: &str, vars: &Vars) -> Option<String> {
 fn read_reference(text: &str) -> (&str, &str, usize) {
     let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
     if let Some(inner) = text.strip_prefix('{') {
-        let Some((body, _)) = inner.split_once('}') else {
+        // the `}` that closes this reference: a nested `${` needs its own first, a lone `{` is plain text
+        let mut depth = 1_usize;
+        let mut prev = ' ';
+        let Some((close, _)) = inner.char_indices().find(|&(_, c)| {
+            if c == '{' && prev == '$' {
+                depth = depth.saturating_add(1);
+            }
+            if c == '}' {
+                depth = depth.saturating_sub(1);
+            }
+            prev = c;
+            depth == 0
+        }) else {
             return ("", "", 0);
         };
+        let (body, _) = inner.split_at(close);
         let end = body.find(|c| !is_name(c)).unwrap_or(body.len());
         let (name, tail) = body.split_at(end);
         return (name, tail, body.len() + 2);
@@ -90,6 +103,17 @@ mod tests {
             "r/x|x|y|y"
         );
         assert_eq!(expand("${U:+y}|${S%r}|${U#v}", &vars), "${U:+y}|r|${U#v}");
+    }
+
+    #[test]
+    fn a_nested_reference_closes_before_the_outer_one() {
+        let unset = Vars::new();
+        let set = Vars::from([("A".to_owned(), "x".to_owned())]);
+        assert_eq!(expand("${A:-${B:-scratch}}", &set), "x");
+        assert_eq!(expand("${A:-${B:-scratch}}", &unset), "scratch");
+        // a `{` without `$` opens nothing
+        assert_eq!(expand("${A:-{}", &set), "x");
+        assert_eq!(expand("${A:-{}", &unset), "{");
     }
 
     #[test]
