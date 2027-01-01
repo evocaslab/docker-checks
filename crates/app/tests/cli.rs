@@ -221,6 +221,40 @@ fn json_is_one_valid_check_result_per_line() {
 }
 
 #[test]
+fn a_failing_tool_is_recorded_as_error_in_json() {
+    let broken = "echo 'daemon is down' >&2; exit 1";
+    let silent = "echo '[]'; exit 3";
+    let tools = [("docker", broken), ("hadolint", silent)];
+    let (code, out) = check(GOOD, &tools, &["--json", "--subject", "demo"]);
+    assert_eq!(code, 2, "{out}");
+    let records: Vec<CheckResult> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for record in &records {
+        record.validate().unwrap();
+    }
+    for name in ["buildkit", "hadolint"] {
+        let record = records.iter().find(|r| r.check == name).unwrap();
+        assert_eq!(record.outcome, Outcome::Error, "{out}");
+        assert_eq!(record.confidence, 0, "{out}");
+        assert!(record.evidence.is_some(), "{out}");
+    }
+    assert!(out.contains("daemon is down"), "{out}");
+}
+
+#[test]
+fn a_buildkit_build_error_is_a_finding() {
+    let docker = r#"echo '{"warnings":[],"buildError":{"message":"unknown instruction","location":{"ranges":[{"start":{"line":2}}]}}}'; exit 1"#;
+    let (code, out) = check(GOOD, &[("docker", docker)], &["--no-hadolint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("Dockerfile:2: buildkit/build-error unknown instruction"),
+        "{out}"
+    );
+}
+
+#[test]
 fn rules_and_explain_read_the_catalogue() {
     let (code, out) = run(GOOD, &[], &["rules"]);
     assert_eq!(code, 0, "{out}");
