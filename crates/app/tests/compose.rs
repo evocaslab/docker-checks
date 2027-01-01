@@ -702,3 +702,70 @@ fn a_skip_of_a_dockerfile_tool_is_not_judged_on_compose() {
         .any(|r| r.check == "skip-unused" && r.outcome == Outcome::Fail);
     assert!(!unused, "{}", ran.out);
 }
+
+#[test]
+fn a_flow_mapping_compose_file_leaves_obsolete_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[("compose.yaml", "{\"version\":\"3\",\"services\":{}}\n")],
+    );
+    stub(dir.path(), "echo '{\"services\":{}}'");
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    assert_eq!(outcomes(&ran, "compose-obsolete"), [Outcome::Unknown]);
+    let text = compose(dir.path(), Some(dir.path()), &[]);
+    assert!(
+        text.out.contains(
+            "compose-obsolete unknown: the file is written as one flow mapping, which is not read"
+        ),
+        "{}",
+        text.out
+    );
+}
+
+#[test]
+fn unusable_compose_output_is_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    stub(dir.path(), "echo 'not json'");
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    let records = records(&ran.out);
+    for rule in MODEL_RULES.into_iter().chain(["compose-config"]) {
+        let found = records.iter().find(|r| r.check == rule).unwrap();
+        assert_eq!(found.outcome, Outcome::Unknown, "{rule}");
+    }
+    let text = compose(dir.path(), Some(dir.path()), &[]);
+    assert_eq!(text.code, 2, "{}", text.out);
+    let out = text.out;
+    assert!(
+        out.contains("`docker compose config` gave no usable output"),
+        "{out}"
+    );
+}
+
+#[test]
+fn declared_combination_without_file_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = "[rules.compose-config]\noptions = { combinations = [\"--profile prod\"] }\n";
+    write(
+        dir.path(),
+        &[("compose.yaml", WEB), ("docker-checks.toml", config)],
+    );
+    let ran = compose(dir.path(), Some(dir.path()), &[]);
+    assert_eq!(ran.code, 2, "{}", ran.err);
+    assert!(ran.err.contains("names no file"), "{}", ran.err);
+}
+
+#[test]
+fn compose_without_files_in_empty_dir_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let ran = compose(dir.path(), Some(dir.path()), &[]);
+    assert_eq!(ran.code, 2, "{}", ran.err);
+    let err = ran.err;
+    assert!(
+        err.contains("no Compose file in this directory; name one"),
+        "{err}"
+    );
+}

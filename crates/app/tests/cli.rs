@@ -68,6 +68,35 @@ fn exit_codes_and_text() {
     assert!(out.contains("Missing: not checked"), "{out}");
 }
 
+#[test]
+fn other_tools_look_at_several_files_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["a.Dockerfile", "b.Dockerfile"] {
+        fs::write(dir.path().join(name), GOOD).unwrap();
+    }
+    // Each call answers only once the call for the other file has started too.
+    stub(
+        dir.path(),
+        "docker",
+        r#": > "started.${5##*/}"
+tries=0
+while [ ! -e started.a.Dockerfile ] || [ ! -e started.b.Dockerfile ]; do
+    tries=$((tries + 1))
+    [ "$tries" -gt 100 ] && exit 1
+    /bin/sleep 0.05
+done
+echo '{"warnings":[]}'"#,
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .args(["check", "--no-hadolint", "a.Dockerfile", "b.Dockerfile"])
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{out}");
+}
+
 /// Run `check` with no file named, where `git ls-files` lists `listed` (`None`: git fails).
 fn check_unnamed(files: &[&str], listed: Option<&str>) -> (i32, String, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -198,6 +227,40 @@ fn json_is_one_valid_check_result_per_line() {
     assert_eq!(outcome("build-cache-mount"), Outcome::Pass);
     assert_eq!(outcome("hadolint"), Outcome::Error);
     assert_eq!(outcome("buildkit"), Outcome::Info);
+}
+
+#[test]
+fn a_failing_tool_is_recorded_as_error_in_json() {
+    let broken = "echo 'daemon is down' >&2; exit 1";
+    let silent = "echo '[]'; exit 3";
+    let tools = [("docker", broken), ("hadolint", silent)];
+    let (code, out) = check(GOOD, &tools, &["--json", "--subject", "demo"]);
+    assert_eq!(code, 2, "{out}");
+    let records: Vec<CheckResult> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for record in &records {
+        record.validate().unwrap();
+    }
+    for name in ["buildkit", "hadolint"] {
+        let record = records.iter().find(|r| r.check == name).unwrap();
+        assert_eq!(record.outcome, Outcome::Error, "{out}");
+        assert_eq!(record.confidence, 0, "{out}");
+        assert!(record.evidence.is_some(), "{out}");
+    }
+    assert!(out.contains("daemon is down"), "{out}");
+}
+
+#[test]
+fn a_buildkit_build_error_is_a_finding() {
+    let docker = r#"echo '{"warnings":[],"buildError":{"message":"unknown instruction","location":{"ranges":[{"start":{"line":2}}]}}}'; exit 1"#;
+    let (code, out) = check(GOOD, &[("docker", docker)], &["--no-hadolint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("Dockerfile:2: buildkit/build-error unknown instruction"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -427,5 +490,30 @@ fn a_skip_of_a_rule_nobody_knows_is_unused() {
         let text = format!("# docker-checks: ignore={name} why\n{GOOD}");
         let (_, out) = check(&text, &[], &ALONE);
         assert!(out.contains("skip-unused"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn missing_config_file_fails_with_exit_code_two() {
+    let (code, _, err, _) = check_and_read(GOOD, &["--config", "missing.toml"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("missing.toml"), "{err}");
+}
+
+#[test]
+fn skip_meta_rules_cannot_be_skipped_or_disabled() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("c.toml");
+    let config_path = config.to_str().unwrap();
+    for rule in ["skip-no-reason", "skip-unused"] {
+        let skip = format!("{rule}:why");
+        let (code, _, err, _) = check_and_read(GOOD, &["--skip", &skip]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
+        let text = format!("[rules.{rule}]\nenabled = false\nreason = \"why\"\n");
+        fs::write(&config, text).unwrap();
+        let (code, _, err, _) = check_and_read(GOOD, &["--config", config_path]);
+        assert_eq!(code, 2, "{rule}: {err}");
+        assert!(err.contains(rule), "{rule}: {err}");
     }
 }

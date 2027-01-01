@@ -23,7 +23,7 @@ repos:
       - id: markdownlint
 
   - repo: https://github.com/fsfe/reuse-tool
-    rev: v6.2.0
+    rev: v6.3.0
     hooks:
       - id: reuse
 
@@ -37,6 +37,14 @@ repos:
         entry: gitleaks git --redact --verbose
         stages: [manual]
         always_run: true
+
+  # The generated README blocks are current: `dossier readme --write` refreshes them.
+  - repo: https://github.com/evocaslab/dossier
+    rev: 1e760f1c8ee5cbb83e2d43258864e3ece9cb40d1 # v0.10.0
+    hooks:
+      - id: dossier
+        name: dossier readme-current
+        args: [readme-current]
 
   - repo: local
     hooks:
@@ -52,3 +60,11 @@ repos:
         language: system
         files: \.(rs|toml)$|^Cargo\.lock$
         pass_filenames: false
+      - id: dev-flow
+        # The rules of dev-flow.toml and the "Development flow" lines of AGENTS.md.
+        name: dev-flow
+        entry: tierline check
+        language: python
+        additional_dependencies: ["evocaslab-tierline==0.5.0"]
+        pass_filenames: false
+        always_run: true
