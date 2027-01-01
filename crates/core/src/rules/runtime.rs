@@ -133,6 +133,9 @@ struct Stage {
     vars: Vars,
     /// The `ARG`s without a value.
     unset: HashSet<String>,
+    /// Where this stage's `ADD`s take a URL, as indexes into the file's instructions. The variables are those at the
+    /// `ADD`: a later `ENV` or `ARG` does not change what it copied.
+    url_adds: Vec<usize>,
 }
 
 impl Stage {
@@ -163,7 +166,7 @@ fn last_stage(file: &Dockerfile) -> Stage {
     let mut global = Vars::new();
     let mut named: HashMap<String, usize> = HashMap::new();
     let mut stages: Vec<Stage> = Vec::new();
-    for instruction in &file.instructions {
+    for (index, instruction) in file.instructions.iter().enumerate() {
         match instruction.keyword.as_str() {
             "ARG" if stages.is_empty() => {
                 let known = global.clone();
@@ -173,13 +176,15 @@ fn last_stage(file: &Dockerfile) -> Stage {
                 let (_, args) = instruction.split_flags();
                 let mut words = args.split_whitespace();
                 let image = expand(words.next().unwrap_or_default(), &global);
-                let stage = named
+                let mut stage = named
                     .get(&image.to_ascii_lowercase())
                     .and_then(|&parent| stages.get(parent).cloned())
                     .unwrap_or_else(|| Stage {
                         image,
                         ..Stage::default()
                     });
+                // what a parent stage added is not an instruction of this one
+                stage.url_adds.clear();
                 if words.next().is_some_and(|w| w.eq_ignore_ascii_case("as"))
                     && let Some(name) = words.next()
                 {
@@ -201,6 +206,13 @@ fn last_stage(file: &Dockerfile) -> Stage {
                     }
                 }
             }
+            "ADD" => {
+                if let Some(stage) = stages.last_mut()
+                    && matches(&URL, &expand(&instruction.rest, &stage.vars))
+                {
+                    stage.url_adds.push(index);
+                }
+            }
             _ => {}
         }
     }
@@ -219,7 +231,7 @@ fn instruction_problem(
     instruction: &Instruction,
     minimal: bool,
     no_shell: bool,
-    vars: &Vars,
+    adds_url: bool,
 ) -> Option<(Rule, String)> {
     let rest = instruction.rest.as_str();
     match instruction.keyword.as_str() {
@@ -241,7 +253,7 @@ fn instruction_problem(
                 "package install in the runtime stage".to_owned(),
             ))
         }
-        "ADD" if matches(&URL, &expand(rest, vars)) => Some((
+        "ADD" if adds_url => Some((
             Rule::AddUrl,
             "ADD from a URL in the runtime stage".to_owned(),
         )),
@@ -294,8 +306,9 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
         found.push((from_index, Rule::RuntimeRoot, detail, None));
     }
     for (offset, instruction) in stage.iter().enumerate() {
+        let adds_url = last.url_adds.contains(&(from_index + 1 + offset));
         if let Some((rule, detail)) =
-            instruction_problem(instruction, minimal, has_no_shell(base), &last.vars)
+            instruction_problem(instruction, minimal, has_no_shell(base), adds_url)
         {
             let edit = (rule == Rule::ShellForm)
                 .then(|| exec_form(instruction))
