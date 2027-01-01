@@ -16,6 +16,8 @@ New:
 
 Rules that report more than before:
 
+- The build rules find the program behind the options of `sudo`, `env`, `nice`, `exec` and `time` (`sudo -E cargo
+  build`, `env -u NAME cargo build`).
 - `runtime-install` sees an install with options between the manager and its verb (`apk --no-cache add`).
 - `runtime-healthcheck` reports every shell-form `HEALTHCHECK CMD` on `scratch` and distroless without a `debug`
   tag, sees `ash`, `dash`, `busybox` and a program behind `timeout`, and follows a stage name.
