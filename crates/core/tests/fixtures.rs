@@ -136,6 +136,42 @@ fn a_config_turns_off_limits_and_skips_only_with_reasons() {
 }
 
 #[test]
+fn a_config_skip_without_a_reason_is_ignored_and_reported() {
+    let text = r#"
+        [[skip]]
+        rule = "build-base-pin"
+        path = "**"
+        [[skip]]
+        rule = "build-base-pin"
+        path = "**"
+        reason = "   "
+    "#;
+    let config = Config::parse(text, |id| entry(id).map_or(&[], |e| e.options)).unwrap();
+    let policy = Policy::new(config, Vec::new(), |id| entry(id).is_some()).unwrap();
+    let found = scan("FROM debian\n", &[]).unwrap();
+    let mut usage = Usage::default();
+    let judged = policy.judge(
+        "Dockerfile",
+        found.findings,
+        &found.comments,
+        |_| true,
+        &mut usage,
+    );
+    assert!(judged.kept.iter().any(|f| f.rule == Rule::BasePin));
+    assert!(judged.skipped.is_empty());
+    let (config_problems, _) = policy.problems(&usage);
+    let problems: Vec<_> = config_problems
+        .iter()
+        .map(|p| (p.rule, p.detail.as_str()))
+        .collect();
+    let expected = (
+        "skip-no-reason",
+        "skip of build-base-pin for ** gives no reason, so it does not apply",
+    );
+    assert_eq!(problems, [expected, expected]);
+}
+
+#[test]
 fn unknown_ids_keys_and_options_are_errors() {
     let options = |id: &str| entry(id).map_or(&[][..], |e| e.options);
     assert!(Config::parse("colour = 1", options).is_err());

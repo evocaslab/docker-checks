@@ -704,6 +704,27 @@ fn a_skip_of_a_dockerfile_tool_is_not_judged_on_compose() {
 }
 
 #[test]
+fn a_flow_mapping_compose_file_leaves_obsolete_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[("compose.yaml", "{\"version\":\"3\",\"services\":{}}\n")],
+    );
+    stub(dir.path(), "echo '{\"services\":{}}'");
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    assert_eq!(outcomes(&ran, "compose-obsolete"), [Outcome::Unknown]);
+    let text = compose(dir.path(), Some(dir.path()), &[]);
+    assert!(
+        text.out.contains(
+            "compose-obsolete unknown: the file is written as one flow mapping, which is not read"
+        ),
+        "{}",
+        text.out
+    );
+}
+
+#[test]
 fn unusable_compose_output_is_unknown() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), &[("compose.yaml", WEB)]);
