@@ -37,7 +37,11 @@ fn suggestions(text: &str) -> Vec<String> {
 
 #[test]
 fn every_fix_the_catalogue_promises_exists_and_leaves_good_examples_alone() {
-    for item in &CATALOGUE {
+    // A compose rule's example is a compose file, and only Dockerfiles have fixes.
+    for item in CATALOGUE
+        .iter()
+        .filter(|item| !item.id.starts_with("compose-"))
+    {
         assert_eq!(fix(item.good), (item.good.to_owned(), 0), "{}", item.id);
     }
     for rule in Rule::ALL {
