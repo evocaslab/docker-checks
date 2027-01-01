@@ -139,7 +139,7 @@ impl Source {
             flow: lines
                 .iter()
                 .find(|l| !blank(l) && !l.starts_with("---"))
-                .is_some_and(|l| l.starts_with('{')),
+                .is_some_and(|l| l.trim_start().starts_with('{')),
             ..Self::default()
         };
         let mut in_services = false;
@@ -253,6 +253,7 @@ mod tests {
             assert_eq!(source.versions.len(), 1, "{text}");
         }
         assert!(Source::read("{\"version\": \"3\"}\n").flow);
+        assert!(Source::read("  {\n    \"services\": {}\n  }\n").is_compose());
         let spaced = Source::read("version : '3'\n");
         assert!(spaced.versions.iter().all(|v| v.removable));
         assert_eq!(spaced.versions.len(), 1);

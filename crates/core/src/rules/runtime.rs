@@ -66,7 +66,18 @@ fn program(words: &[String]) -> Option<&str> {
     let mut word = words.next();
     loop {
         match word?.rsplit('/').next()? {
-            "env" => word = words.find(|w| !w.starts_with('-') && !w.contains('=')),
+            "env" => {
+                word = loop {
+                    match words.next() {
+                        // These options take the next word as their value.
+                        Some("-u" | "-C" | "--unset" | "--chdir") => {
+                            let _ = words.next();
+                        }
+                        Some(w) if w.starts_with('-') || w.contains('=') => {}
+                        other => break other,
+                    }
+                };
+            }
             "timeout" => {
                 let mut next = words.next()?;
                 while next.starts_with('-') {

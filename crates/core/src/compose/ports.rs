@@ -145,7 +145,8 @@ impl Port {
             _ => "/…",
         };
         let published = match masked(&self.published, number) {
-            published if published.is_empty() => published,
+            // With an address the empty host port keeps its colon: `127.0.0.1::80`.
+            published if published.is_empty() && ip.is_empty() => published,
             published => format!("{published}:"),
         };
         format!("`{ip}{published}{}{protocol}`", self.target())
@@ -288,6 +289,12 @@ mod tests {
             assert!(!all.contains("hunter2"), "{all}");
             assert!(short(entry).is_some_and(|p| p.shown() == shown), "{all}");
         }
+    }
+
+    #[test]
+    fn an_address_without_a_host_port_keeps_both_colons() {
+        assert_eq!(short("127.0.0.1::80").unwrap().shown(), "`127.0.0.1::80`");
+        assert_eq!(short("80").unwrap().shown(), "`80`");
     }
 
     #[test]
