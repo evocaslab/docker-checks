@@ -166,6 +166,58 @@ fn assignment(word: &str) -> Option<(&str, &str)> {
     valid.then_some((name, value))
 }
 
+/// The short and long options of a wrapper that take the next word as their value.
+fn wrapper_values(wrapper: &str) -> (&'static str, &'static [&'static str]) {
+    match wrapper {
+        "env" => ("uC", &["--unset", "--chdir"]),
+        "sudo" => (
+            "ugphCDRTrtU",
+            &[
+                "--user",
+                "--group",
+                "--prompt",
+                "--host",
+                "--chdir",
+                "--chroot",
+                "--close-from",
+                "--command-timeout",
+                "--role",
+                "--type",
+                "--other-user",
+            ],
+        ),
+        "nice" => ("n", &["--adjustment"]),
+        "exec" => ("a", &[]),
+        "time" => ("of", &["--output", "--format"]),
+        _ => ("", &[]),
+    }
+}
+
+/// The words of a wrapper after its options.
+fn after_options<'a>(wrapper: &str, mut words: &'a [String]) -> &'a [String] {
+    let (short, long) = wrapper_values(wrapper);
+    while let Some((first, rest)) = words.split_first() {
+        if !first.starts_with('-') {
+            break;
+        }
+        words = rest;
+        if first == "--" {
+            break;
+        }
+        let takes_next = if first.starts_with("--") {
+            long.contains(&first.as_str())
+        } else {
+            // In a cluster (`-Eu`) the rest of the word is the value, if there is one.
+            let mut letters = first.chars().skip(1);
+            letters.any(|c| short.contains(c)) && letters.next().is_none()
+        };
+        if takes_next {
+            words = words.get(1..).unwrap_or_default();
+        }
+    }
+    words
+}
+
 /// The call of one command; assignments go into `vars`.
 fn call<'a>(command: &'a [String], vars: &mut Vars) -> Option<Call<'a>> {
     let mut words = command;
@@ -194,6 +246,9 @@ fn call<'a>(command: &'a [String], vars: &mut Vars) -> Option<Call<'a>> {
                 program: first.rsplit('/').next().unwrap_or(first),
                 args: rest,
             });
+        } else {
+            words = after_options(first, rest);
+            continue;
         }
         words = rest;
     }
@@ -208,7 +263,14 @@ fn run_commands(instruction: &Instruction) -> Vec<Vec<String>> {
     {
         let shell = words.first().is_some_and(|w| w.ends_with("sh"));
         return match words.get(1).map(String::as_str) {
-            Some("-c" | "-ec") if shell && words.len() > 2 => {
+            // `-c`, alone or with other short options (`-ec`, `-lc`, `-ce`).
+            Some(flag)
+                if shell
+                    && words.len() > 2
+                    && flag.starts_with('-')
+                    && !flag.starts_with("--")
+                    && flag.contains('c') =>
+            {
                 shell::commands(&words.swap_remove(2))
             }
             _ => vec![words],
@@ -242,6 +304,8 @@ fn cache_mounts(instruction: &Instruction, vars: &Vars) -> Vec<Mount> {
                 .map(|at| at + 4)
                 .or_else(|| lower.ends_with(",id=").then_some(flag.len()));
             let options: HashMap<String, &str> = spec
+                // The whole value may be quoted, not only one option of it.
+                .trim_matches(['"', '\''])
                 .split(',')
                 .filter_map(|part| part.split_once('='))
                 .map(|(key, value)| (key.to_ascii_lowercase(), value.trim_matches(['"', '\''])))
