@@ -166,6 +166,58 @@ fn assignment(word: &str) -> Option<(&str, &str)> {
     valid.then_some((name, value))
 }
 
+/// The short and long options of a wrapper that take the next word as their value.
+fn wrapper_values(wrapper: &str) -> (&'static str, &'static [&'static str]) {
+    match wrapper {
+        "env" => ("uC", &["--unset", "--chdir"]),
+        "sudo" => (
+            "ugphCDRTrtU",
+            &[
+                "--user",
+                "--group",
+                "--prompt",
+                "--host",
+                "--chdir",
+                "--chroot",
+                "--close-from",
+                "--command-timeout",
+                "--role",
+                "--type",
+                "--other-user",
+            ],
+        ),
+        "nice" => ("n", &["--adjustment"]),
+        "exec" => ("a", &[]),
+        "time" => ("of", &["--output", "--format"]),
+        _ => ("", &[]),
+    }
+}
+
+/// The words of a wrapper after its options.
+fn after_options<'a>(wrapper: &str, mut words: &'a [String]) -> &'a [String] {
+    let (short, long) = wrapper_values(wrapper);
+    while let Some((first, rest)) = words.split_first() {
+        if !first.starts_with('-') {
+            break;
+        }
+        words = rest;
+        if first == "--" {
+            break;
+        }
+        let takes_next = if first.starts_with("--") {
+            long.contains(&first.as_str())
+        } else {
+            // In a cluster (`-Eu`) the rest of the word is the value, if there is one.
+            let mut letters = first.chars().skip(1);
+            letters.any(|c| short.contains(c)) && letters.next().is_none()
+        };
+        if takes_next {
+            words = words.get(1..).unwrap_or_default();
+        }
+    }
+    words
+}
+
 /// The call of one command; assignments go into `vars`.
 fn call<'a>(command: &'a [String], vars: &mut Vars) -> Option<Call<'a>> {
     let mut words = command;
@@ -194,6 +246,9 @@ fn call<'a>(command: &'a [String], vars: &mut Vars) -> Option<Call<'a>> {
                 program: first.rsplit('/').next().unwrap_or(first),
                 args: rest,
             });
+        } else {
+            words = after_options(first, rest);
+            continue;
         }
         words = rest;
     }
