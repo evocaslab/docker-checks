@@ -520,6 +520,57 @@ fn missing_config_file_fails_with_exit_code_two() {
 }
 
 #[test]
+fn rules_with_a_missing_config_file_fails_with_exit_code_two() {
+    let (code, out) = run(GOOD, &[], &["rules", "--config", "missing.toml"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+}
+
+#[test]
+fn fix_on_a_file_that_cannot_be_checked_says_so_and_writes_nothing() {
+    for option in ["--fix", "--diff"] {
+        let (code, out, err, _) = check_and_read(GOOD, &[option, "Missing"]);
+        assert_eq!(code, 2, "{out}{err}");
+        assert!(
+            format!("{out}{err}").contains("Missing: not checked"),
+            "{out}{err}"
+        );
+        assert!(!err.contains("fixed"), "{err}");
+
+        let broken = "RUN <<EOF\nx\n";
+        let (code, out, err, after) = check_and_read(broken, &[option]);
+        assert_eq!((code, after.as_str()), (2, broken), "{out}{err}");
+        assert!(
+            format!("{out}{err}").contains("not checked: line 1: heredoc EOF is not terminated"),
+            "{out}{err}"
+        );
+    }
+}
+
+#[test]
+fn fix_in_a_read_only_folder_reports_the_file_as_unwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Dockerfile");
+    fs::write(&file, CACHE).unwrap();
+    let mode = |bits| fs::set_permissions(dir.path(), fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o555);
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("check")
+        .args(ALONE)
+        .arg("--fix")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    mode(0o755);
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("Dockerfile: not fixed, cannot write: "),
+        "{err}"
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), CACHE);
+}
+
+#[test]
 fn skip_meta_rules_cannot_be_skipped_or_disabled() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("c.toml");
