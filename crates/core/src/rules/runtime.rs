@@ -1,6 +1,7 @@
 //! Rules of the runtime stage, which is the last stage of the file.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -114,12 +115,58 @@ fn health_needs_tools(instruction: &Instruction, no_shell: bool) -> bool {
     })
 }
 
-/// The image the runtime stage is built from, and the user it takes over from the stages before it.
-fn base_of(file: &Dockerfile, last: usize) -> (String, Option<String>) {
+/// Who a stage runs as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum User {
+    Root,
+    Other,
+    /// `USER` names an `ARG` that has no value in the file.
+    Unset(String),
+}
+
+/// What is known at the end of a stage.
+#[derive(Debug, Clone, Default)]
+struct Stage {
+    /// The external image it goes back to.
+    image: String,
+    user: Option<User>,
+    vars: Vars,
+    /// The `ARG`s without a value.
+    unset: HashSet<String>,
+    /// Where this stage's `ADD`s take a URL, as indexes into the file's instructions. The variables are those at the
+    /// `ADD`: a later `ENV` or `ARG` does not change what it copied.
+    url_adds: Vec<usize>,
+}
+
+impl Stage {
+    fn set_user(&mut self, written: &str) {
+        let text = expand(written, &self.vars);
+        let name = text
+            .trim_matches(['"', '\''])
+            .split(':')
+            .next()
+            .unwrap_or_default();
+        let unset = self
+            .unset
+            .iter()
+            .any(|arg| [format!("${arg}"), format!("${{{arg}}}")].contains(&name.to_owned()));
+        self.user = Some(if unset {
+            User::Unset(name.to_owned())
+        } else if name == "root" || name.chars().all(|c| c == '0') {
+            // an empty name keeps the default user, which is root
+            User::Root
+        } else {
+            User::Other
+        });
+    }
+}
+
+/// The last stage, with what it takes over from the stages before it.
+fn last_stage(file: &Dockerfile) -> Stage {
     let mut global = Vars::new();
     let mut named: HashMap<String, usize> = HashMap::new();
-    let mut stages: Vec<(String, Option<String>)> = Vec::new();
-    for instruction in file.instructions.iter().take(last + 1) {
+    let mut stages: Vec<Stage> = Vec::new();
+    for (index, instruction) in file.instructions.iter().enumerate() {
         match instruction.keyword.as_str() {
             "ARG" if stages.is_empty() => {
                 let known = global.clone();
@@ -129,10 +176,15 @@ fn base_of(file: &Dockerfile, last: usize) -> (String, Option<String>) {
                 let (_, args) = instruction.split_flags();
                 let mut words = args.split_whitespace();
                 let image = expand(words.next().unwrap_or_default(), &global);
-                let stage = named
+                let mut stage = named
                     .get(&image.to_ascii_lowercase())
                     .and_then(|&parent| stages.get(parent).cloned())
-                    .unwrap_or((image, None));
+                    .unwrap_or_else(|| Stage {
+                        image,
+                        ..Stage::default()
+                    });
+                // what a parent stage added is not an instruction of this one
+                stage.url_adds.clear();
                 if words.next().is_some_and(|w| w.eq_ignore_ascii_case("as"))
                     && let Some(name) = words.next()
                 {
@@ -141,8 +193,24 @@ fn base_of(file: &Dockerfile, last: usize) -> (String, Option<String>) {
                 stages.push(stage);
             }
             "USER" => {
-                if let Some((_, user)) = stages.last_mut() {
-                    *user = Some(instruction.rest.clone());
+                if let Some(stage) = stages.last_mut() {
+                    stage.set_user(&instruction.rest);
+                }
+            }
+            "ENV" | "ARG" => {
+                if let Some(stage) = stages.last_mut() {
+                    set_vars(instruction, &mut stage.vars, &global);
+                    if instruction.keyword == "ARG" {
+                        let words = shell::raw_words(&instruction.rest);
+                        stage.unset.extend(words.into_iter().map(str::to_owned));
+                    }
+                }
+            }
+            "ADD" => {
+                if let Some(stage) = stages.last_mut()
+                    && matches(&URL, &expand(&instruction.rest, &stage.vars))
+                {
+                    stage.url_adds.push(index);
                 }
             }
             _ => {}
@@ -151,11 +219,19 @@ fn base_of(file: &Dockerfile, last: usize) -> (String, Option<String>) {
     stages.pop().unwrap_or_default()
 }
 
+/// The command of a `RUN`; the words of an exec form are joined.
+fn command_line(instruction: &Instruction) -> Cow<'_, str> {
+    let (_, args) = instruction.split_flags();
+    serde_json::from_str::<Vec<String>>(args)
+        .map_or(Cow::Borrowed(args), |words| Cow::Owned(words.join(" ")))
+}
+
 /// What one instruction of the runtime stage breaks.
 fn instruction_problem(
     instruction: &Instruction,
     minimal: bool,
     no_shell: bool,
+    adds_url: bool,
 ) -> Option<(Rule, String)> {
     let rest = instruction.rest.as_str();
     match instruction.keyword.as_str() {
@@ -167,7 +243,7 @@ fn instruction_problem(
             "HEALTHCHECK uses a shell or curl/wget".to_owned(),
         )),
         "RUN"
-            if matches(&INSTALL, rest)
+            if matches(&INSTALL, &command_line(instruction))
                 || shell_bodies(instruction)
                     .iter()
                     .any(|body| matches(&INSTALL, body)) =>
@@ -177,7 +253,7 @@ fn instruction_problem(
                 "package install in the runtime stage".to_owned(),
             ))
         }
-        "ADD" if matches(&URL, rest) => Some((
+        "ADD" if adds_url => Some((
             Rule::AddUrl,
             "ADD from a URL in the runtime stage".to_owned(),
         )),
@@ -201,8 +277,9 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
         .split_whitespace()
         .find(|word| !word.starts_with("--"))
         .unwrap_or_default();
-    let (base, inherited) = base_of(file, from_index);
-    let minimal = matches(&MINIMAL, &base)
+    let last = last_stage(file);
+    let base = &last.image;
+    let minimal = matches(&MINIMAL, base)
         || also_minimal
             .iter()
             .any(|prefix| base.starts_with(prefix.as_str()));
@@ -215,27 +292,23 @@ pub(super) fn check(file: &Dockerfile, also_minimal: &[String]) -> Vec<Candidate
             None,
         ));
     }
-    let user = stage
-        .iter()
-        .rev()
-        .find(|i| i.keyword == "USER")
-        .map(|i| i.rest.as_str())
-        .or(inherited.as_deref())
-        .map(|user| user.split(':').next().unwrap_or_default());
-    let root = user.map_or_else(
-        || !(minimal && base.contains("nonroot")),
-        |name| matches!(name, "root" | "0"),
-    );
-    if root {
-        found.push((
-            from_index,
-            Rule::RuntimeRoot,
-            "runtime stage runs as root".to_owned(),
-            None,
-        ));
+    let root = match &last.user {
+        Some(User::Root) => Some("runtime stage runs as root".to_owned()),
+        Some(User::Unset(name)) => Some(format!(
+            "runtime stage runs as {name}, which has no value in this file, so it may be root"
+        )),
+        None if !(minimal && base.contains("nonroot")) => {
+            Some("runtime stage runs as root".to_owned())
+        }
+        Some(User::Other) | None => None,
+    };
+    if let Some(detail) = root {
+        found.push((from_index, Rule::RuntimeRoot, detail, None));
     }
     for (offset, instruction) in stage.iter().enumerate() {
-        if let Some((rule, detail)) = instruction_problem(instruction, minimal, has_no_shell(&base))
+        let adds_url = last.url_adds.contains(&(from_index + 1 + offset));
+        if let Some((rule, detail)) =
+            instruction_problem(instruction, minimal, has_no_shell(base), adds_url)
         {
             let edit = (rule == Rule::ShellForm)
                 .then(|| exec_form(instruction))

@@ -8,6 +8,9 @@ New:
   `compose-ports-open` as a warning, `compose-limits`, `compose-ready`, `compose-obsolete` with a safe fix). Nothing is
   interpolated or fetched, Compose's own text is never printed, and without Docker Compose the model rules are
   `unknown`.
+- `compose`: five rules about what a service may do to its host: `compose-privileged`, `compose-engine-socket` (the
+  Docker or Podman socket, a folder that holds it, or `use_api_socket`) and `compose-cap-add` fail a run;
+  `compose-cap-drop` and `compose-read-only` are warnings.
 - A logo, a favicon for the docs page and colour tokens, built from `brand/brand.yaml`.
 - **`check` without a file name checks every Dockerfile** in the folder and below that git does not ignore
   (`Dockerfile`, `Dockerfile.*`, `Containerfile`, `*.Dockerfile`), and `--fix` fixes them. It checked `./Dockerfile`
@@ -16,6 +19,12 @@ New:
 
 Rules that report more than before:
 
+- **A file without `FROM` is `not checked` and exits 2.** An empty file, or one that is no Dockerfile, passed when the
+  other tools were left out.
+- `runtime-root` follows `ARG` and `ENV` values in `USER`, sees `USER 00` and `USER :group`, and reports a `USER` from
+  an `ARG` that has no value in the file.
+- `build-base-pin` reports an image named by `COPY --from=` without a tag and digest.
+- `runtime-install` sees the exec form of `RUN`, and `runtime-add-url` a URL held in a variable.
 - The build rules find the program behind the options of `sudo`, `env`, `nice`, `exec` and `time` (`sudo -E cargo
   build`, `env -u NAME cargo build`).
 - `runtime-install` sees an install with options between the manager and its verb (`apk --no-cache add`).

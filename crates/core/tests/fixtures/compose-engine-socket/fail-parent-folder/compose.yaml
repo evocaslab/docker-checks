@@ -1,0 +1,7 @@
+services:
+  app:
+    image: example.com/app:1
+    volumes:
+      - type: bind
+        source: /var/run
+        target: /host-run

@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 
+use super::rights::{self, Right};
+
 /// The merged model.
 #[derive(Debug, Clone, Default)]
 pub struct Model {
@@ -32,6 +34,8 @@ pub struct Service {
     pub depends_on: Vec<(String, String)>,
     /// A health check is declared and not disabled.
     pub healthcheck: bool,
+    /// What it may do to its host.
+    pub(super) rights: Vec<Right>,
     optional: BTreeSet<String>,
     profiles: Vec<String>,
     runnable: bool,
@@ -78,6 +82,11 @@ struct RawService {
     secrets: Option<Vec<Value>>,
     configs: Option<Vec<Value>>,
     healthcheck: Option<Healthcheck>,
+    privileged: Option<Value>,
+    use_api_socket: Option<Value>,
+    cap_add: Option<Vec<String>>,
+    cap_drop: Option<Vec<String>>,
+    read_only: Option<Value>,
     restart: Option<String>,
     mem_limit: Option<Value>,
     pids_limit: Option<Value>,
@@ -206,7 +215,17 @@ impl From<RawService> for Service {
             check.disable != Some(true) && check.test.is_some() && !none
         });
         let depends = raw.depends_on.unwrap_or_default();
+        let volumes = raw.volumes.unwrap_or_default();
         Self {
+            rights: rights::read(&rights::Keys {
+                privileged: raw.privileged.as_ref(),
+                volumes: &volumes,
+                use_api_socket: raw.use_api_socket.as_ref(),
+                cap_add: &raw.cap_add.unwrap_or_default(),
+                cap_drop: &raw.cap_drop.unwrap_or_default(),
+                read_only: raw.read_only.as_ref(),
+                provided: raw.provider.is_some(),
+            }),
             once: raw.restart.as_deref() == Some("no") || policy == Some("none"),
             limits: Has {
                 memory: set(raw.mem_limit.as_ref()) || set(limits.and_then(|l| l.memory.as_ref())),
@@ -235,12 +254,7 @@ impl From<RawService> for Service {
                 .network_mode
                 .and_then(|mode| mode.strip_prefix("service:").map(str::to_owned)),
             networks: raw.networks.unwrap_or_default().into_keys().collect(),
-            volumes: raw
-                .volumes
-                .unwrap_or_default()
-                .iter()
-                .filter_map(named_volume)
-                .collect(),
+            volumes: volumes.iter().filter_map(named_volume).collect(),
             secrets: sources(raw.secrets),
             configs: sources(raw.configs),
         }

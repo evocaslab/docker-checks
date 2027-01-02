@@ -73,6 +73,18 @@ hadolint skipped by option
 - [Name and look](docs/brand.md): logo and colours.
 - [Security policy](https://github.com/evocaslab/.github/blob/main/SECURITY.md): how to report a vulnerability.
 
+## Compose security checks
+
+See [Compose usage](docs/usage.md#compose-files) for commands and [rules](docs/rules.md) for examples.
+
+| Id | Finds |
+| --- | --- |
+| `compose-privileged` | a privileged container |
+| `compose-engine-socket` | the Docker or Podman socket mounted, also through a parent folder, or `use_api_socket` |
+| `compose-cap-add` | an added capability that reaches the host, such as `SYS_ADMIN` |
+| `compose-cap-drop` | no `cap_drop` (a warning) |
+| `compose-read-only` | a writable root file system (a warning) |
+
 ## Use with AI agents 🤖
 
 The skill [`skills/docker-checks/SKILL.md`](skills/docker-checks/SKILL.md) tells a coding agent how to run the tool

@@ -65,7 +65,7 @@ macro_rules! db {
 /// Every entry: the Dockerfile rules in report order, the Compose rules, then the rules about skips.
 ///
 /// A Compose example is one file, or several, each under a `# file: <name>` line.
-pub static CATALOGUE: [Entry; 19] = [
+pub static CATALOGUE: [Entry; 24] = [
     Entry {
         id: "runtime-base",
         name: "minimal runtime base",
@@ -83,7 +83,7 @@ pub static CATALOGUE: [Entry; 19] = [
     Entry {
         id: "runtime-root",
         name: "no root at runtime",
-        what: "The last stage runs as root: no USER, or USER root or 0.",
+        what: "The last stage runs as root: no USER, USER root or 0, or a USER from an ARG without a value.",
         why: "A process that escapes a root container is root.",
         bad: "FROM scratch\nENTRYPOINT [\"/app\"]\n",
         good: "FROM scratch\nUSER 10001:10001\nENTRYPOINT [\"/app\"]\n",
@@ -216,7 +216,7 @@ pub static CATALOGUE: [Entry; 19] = [
     Entry {
         id: "build-base-pin",
         name: "pinned base",
-        what: "An external base image has no tag with a digest.",
+        what: "An external image, a base or one named by COPY --from, has no tag with a digest.",
         why: "A moving tag changes the build without a change in the repository.",
         bad: concat!("FROM debian:trixie-slim AS build\n", app!()),
         good: concat!(build!(), app!()),
@@ -306,6 +306,99 @@ pub static CATALOGUE: [Entry; 19] = [
         autofix: Autofix::No,
         weight: 20,
         basis: Basis::Sourced("https://docs.docker.com/engine/network/port-publishing/"),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::PRIVILEGED,
+        name: "no privileged containers",
+        what: "A service sets `privileged: true`.",
+        why: "A privileged container gets every capability and the devices of the host, so what runs in it can take \
+              the host over.",
+        bad: concat!(web!(), "    privileged: true\n"),
+        good: concat!(
+            web!(),
+            "    devices: [\"/dev/fuse\"]\n    cap_add: [NET_ADMIN]\n"
+        ),
+        fix: "Remove the line and give only what is needed, with `devices` and `cap_add`.",
+        autofix: Autofix::No,
+        weight: 90,
+        basis: Basis::Sourced(
+            "https://docs.docker.com/reference/cli/docker/container/run/#privileged",
+        ),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::ENGINE_SOCKET,
+        name: "no engine socket in a container",
+        what: "A service mounts the socket of Docker or Podman, or a host folder that holds it (`/`, `/var`, \
+               `/run`, `/var/run` and the like), or sets `use_api_socket`.",
+        why: "Whoever reaches the socket can start any container on the host, so it is control of the host; a \
+              read-only mount still carries requests.",
+        bad: concat!(
+            web!(),
+            "    volumes: [\"/var/run/docker.sock:/var/run/docker.sock:ro\"]\n"
+        ),
+        good: concat!(web!(), "    volumes: [\"/var/run/web:/var/run/web\"]\n"),
+        fix: "Remove the mount. A service that has to drive the engine gets a proxy that allows only the calls it \
+              needs, or a skip with a reason, as does a mount of host files by an image whose user cannot open the socket.",
+        autofix: Autofix::No,
+        weight: 90,
+        basis: Basis::Sourced(
+            "https://docs.docker.com/engine/security/#docker-daemon-attack-surface",
+        ),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::CAP_ADD,
+        name: "no capability that reaches the host",
+        what: "`cap_add` has `ALL`, `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO` or `DAC_READ_SEARCH`. Other additions, \
+               such as `NET_ADMIN`, raise nothing.",
+        why: "Each of these lets a process act on the host: mount file systems, load kernel modules, reach raw \
+              devices or read any file.",
+        bad: concat!(web!(), "    cap_add: [SYS_ADMIN]\n"),
+        good: concat!(web!(), "    cap_add: [NET_BIND_SERVICE]\n"),
+        fix: "Remove it, or name the narrower capability that the program needs.",
+        autofix: Autofix::No,
+        weight: 70,
+        basis: Basis::Sourced(
+            "https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities",
+        ),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::CAP_DROP,
+        name: "drop the default capabilities",
+        what: "A service has no `cap_drop`. This is a warning: it does not fail the run.",
+        why: "Docker gives every container a set of capabilities, such as `NET_RAW` and `CHOWN`, that most \
+              programs never use.",
+        bad: web!(),
+        good: concat!(web!(), "    cap_drop: [ALL]\n"),
+        fix: "Add `cap_drop: [ALL]`, then `cap_add` what the service turns out to need.",
+        autofix: Autofix::No,
+        weight: 20,
+        basis: Basis::Sourced(
+            "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html",
+        ),
+        since: SINCE,
+        options: &[],
+    },
+    Entry {
+        id: compose::READ_ONLY,
+        name: "a read-only root file system",
+        what: "A service does not set `read_only: true`. This is a warning: it does not fail the run.",
+        why: "A program that was broken into can change its own files and add tools.",
+        bad: web!(),
+        good: concat!(web!(), "    read_only: true\n    tmpfs: [/tmp]\n"),
+        fix: "Set `read_only: true` and give the paths it writes a volume or a `tmpfs`.",
+        autofix: Autofix::No,
+        weight: 20,
+        basis: Basis::Sourced(
+            "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html",
+        ),
         since: SINCE,
         options: &[],
     },
