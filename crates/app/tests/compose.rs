@@ -103,6 +103,17 @@ fn a_docker_without_compose_is_unknown_not_a_broken_file() {
 }
 
 #[test]
+fn a_silent_compose_failure_is_unknown_not_broken() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), &[("compose.yaml", WEB)]);
+    stub(dir.path(), "exit 1");
+    let ran = compose(dir.path(), Some(dir.path()), &[]);
+    assert_eq!(ran.code, 2, "{}", ran.out);
+    assert!(ran.out.contains("compose-config unknown"), "{}", ran.out);
+    assert!(!ran.out.contains("does not parse"), "{}", ran.out);
+}
+
+#[test]
 fn compose_is_asked_without_interpolation_for_each_declared_combination() {
     let dir = tempfile::tempdir().unwrap();
     write(
@@ -701,6 +712,27 @@ fn a_skip_of_a_dockerfile_tool_is_not_judged_on_compose() {
         .into_iter()
         .any(|r| r.check == "skip-unused" && r.outcome == Outcome::Fail);
     assert!(!unused, "{}", ran.out);
+}
+
+#[test]
+fn a_flow_mapping_compose_file_leaves_obsolete_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        &[("compose.yaml", "{\"version\":\"3\",\"services\":{}}\n")],
+    );
+    stub(dir.path(), "echo '{\"services\":{}}'");
+    let ran = compose(dir.path(), Some(dir.path()), &["--json"]);
+    assert_eq!(ran.code, 2, "{}{}", ran.out, ran.err);
+    assert_eq!(outcomes(&ran, "compose-obsolete"), [Outcome::Unknown]);
+    let text = compose(dir.path(), Some(dir.path()), &[]);
+    assert!(
+        text.out.contains(
+            "compose-obsolete unknown: the file is written as one flow mapping, which is not read"
+        ),
+        "{}",
+        text.out
+    );
 }
 
 #[test]

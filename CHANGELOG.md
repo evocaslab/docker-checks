@@ -19,6 +19,8 @@ New:
 
 Rules that report more than before:
 
+- The build rules find the program behind the options of `sudo`, `env`, `nice`, `exec` and `time` (`sudo -E cargo
+  build`, `env -u NAME cargo build`).
 - `runtime-install` sees an install with options between the manager and its verb (`apk --no-cache add`).
 - `runtime-healthcheck` reports every shell-form `HEALTHCHECK CMD` on `scratch` and distroless without a `debug`
   tag, sees `ash`, `dash`, `busybox` and a program behind `timeout`, and follows a stage name.
@@ -26,6 +28,11 @@ Rules that report more than before:
 - `RUN <<\EOF` is read as a heredoc, so its body is judged.
 - `skip-unused` reports a skip comment that names no rule.
 - `compose-merge-ports` sees a port without a host port that stays open beside a narrower one.
+- The build rules read an exec-form `RUN` of a shell with `-lc` or `-ce`, as they did with `-c` and `-ec`.
+- `runtime-healthcheck` finds the program behind `env -u NAME` and `env -C DIR`.
+- A `--mount` whose whole value is quoted counts as a cache mount, so `build-cache-mount` no longer reports it.
+- A JSON Compose file that starts with spaces is checked, not skipped.
+- A port with an address and no host port is shown as `127.0.0.1::80`.
 
 Faster:
 
@@ -42,6 +49,7 @@ Other fixes:
 - `compose` does not ask Compose about a file that cannot be read, so it is not reported as broken.
 - The address family of `${IP:-127.0.0.1}` is that of its default.
 - `build-cache-mount` reports a tool once for one `RUN`.
+- A nested reference such as `${A:-${B:-scratch}}` is expanded to its value without a stray `}`.
 
 ## 0.1.0 - 2026-12-24
 

@@ -201,6 +201,34 @@ fn a_failing_tool_never_passes() {
 }
 
 #[test]
+fn a_tool_that_cannot_be_executed_is_reported_as_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("Dockerfile"), GOOD).unwrap();
+    let hadolint = dir.path().join("hadolint");
+    fs::write(&hadolint, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&hadolint, fs::Permissions::from_mode(0o644)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .args(["check", "--no-buildx"])
+        .current_dir(dir.path())
+        .env("PATH", dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{out}");
+    assert!(out.contains("hadolint not run: failed:"), "{out}");
+}
+
+#[test]
+fn an_unterminated_heredoc_is_reported_as_not_checked() {
+    let (code, out) = check("RUN <<EOF\nx\n", &[], &ALONE);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("Dockerfile: not checked: line 1: heredoc EOF is not terminated"),
+        "{out}"
+    );
+}
+
+#[test]
 fn json_is_one_valid_check_result_per_line() {
     let args = ["--json", "--subject", "demo", "--no-buildx"];
     let (code, out) = check(BAD, &[], &args);
@@ -218,6 +246,40 @@ fn json_is_one_valid_check_result_per_line() {
     assert_eq!(outcome("build-cache-mount"), Outcome::Pass);
     assert_eq!(outcome("hadolint"), Outcome::Error);
     assert_eq!(outcome("buildkit"), Outcome::Info);
+}
+
+#[test]
+fn a_failing_tool_is_recorded_as_error_in_json() {
+    let broken = "echo 'daemon is down' >&2; exit 1";
+    let silent = "echo '[]'; exit 3";
+    let tools = [("docker", broken), ("hadolint", silent)];
+    let (code, out) = check(GOOD, &tools, &["--json", "--subject", "demo"]);
+    assert_eq!(code, 2, "{out}");
+    let records: Vec<CheckResult> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    for record in &records {
+        record.validate().unwrap();
+    }
+    for name in ["buildkit", "hadolint"] {
+        let record = records.iter().find(|r| r.check == name).unwrap();
+        assert_eq!(record.outcome, Outcome::Error, "{out}");
+        assert_eq!(record.confidence, 0, "{out}");
+        assert!(record.evidence.is_some(), "{out}");
+    }
+    assert!(out.contains("daemon is down"), "{out}");
+}
+
+#[test]
+fn a_buildkit_build_error_is_a_finding() {
+    let docker = r#"echo '{"warnings":[],"buildError":{"message":"unknown instruction","location":{"ranges":[{"start":{"line":2}}]}}}'; exit 1"#;
+    let (code, out) = check(GOOD, &[("docker", docker)], &["--no-hadolint"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("Dockerfile:2: buildkit/build-error unknown instruction"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -455,6 +517,57 @@ fn missing_config_file_fails_with_exit_code_two() {
     let (code, _, err, _) = check_and_read(GOOD, &["--config", "missing.toml"]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("missing.toml"), "{err}");
+}
+
+#[test]
+fn rules_with_a_missing_config_file_fails_with_exit_code_two() {
+    let (code, out) = run(GOOD, &[], &["rules", "--config", "missing.toml"]);
+    assert_eq!((code, out.as_str()), (2, ""));
+}
+
+#[test]
+fn fix_on_a_file_that_cannot_be_checked_says_so_and_writes_nothing() {
+    for option in ["--fix", "--diff"] {
+        let (code, out, err, _) = check_and_read(GOOD, &[option, "Missing"]);
+        assert_eq!(code, 2, "{out}{err}");
+        assert!(
+            format!("{out}{err}").contains("Missing: not checked"),
+            "{out}{err}"
+        );
+        assert!(!err.contains("fixed"), "{err}");
+
+        let broken = "RUN <<EOF\nx\n";
+        let (code, out, err, after) = check_and_read(broken, &[option]);
+        assert_eq!((code, after.as_str()), (2, broken), "{out}{err}");
+        assert!(
+            format!("{out}{err}").contains("not checked: line 1: heredoc EOF is not terminated"),
+            "{out}{err}"
+        );
+    }
+}
+
+#[test]
+fn fix_in_a_read_only_folder_reports_the_file_as_unwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Dockerfile");
+    fs::write(&file, CACHE).unwrap();
+    let mode = |bits| fs::set_permissions(dir.path(), fs::Permissions::from_mode(bits)).unwrap();
+    mode(0o555);
+    let output = Command::new(env!("CARGO_BIN_EXE_docker-checks"))
+        .arg("check")
+        .args(ALONE)
+        .arg("--fix")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    mode(0o755);
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{err}");
+    assert!(
+        err.contains("Dockerfile: not fixed, cannot write: "),
+        "{err}"
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), CACHE);
 }
 
 #[test]
