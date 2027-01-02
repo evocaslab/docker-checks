@@ -25,6 +25,8 @@ This repo is a tool: released by a `vX.Y.Z` tag, no environments and no deploy.
   a pull request whose required check `gate` passed. T3 after merge: the workflow `dev-flow`. T4 nightly: none.
 - A refusal at commit or landing is fixed at its cause on the branch, then run again. Never `--no-verify` or `SKIP=`;
   a weakened gate needs a `Gate-change:` line.
+- WIP is committed (T0) and pushed. An unlanded or WIP branch merges `origin/main` first, then continues, and lands
+  only by the dev flow.
 
 ## Layout
 
