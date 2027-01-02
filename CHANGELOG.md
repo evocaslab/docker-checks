@@ -8,6 +8,9 @@ New:
   `compose-ports-open` as a warning, `compose-limits`, `compose-ready`, `compose-obsolete` with a safe fix). Nothing is
   interpolated or fetched, Compose's own text is never printed, and without Docker Compose the model rules are
   `unknown`.
+- `compose`: five rules about what a service may do to its host: `compose-privileged`, `compose-engine-socket` (the
+  Docker or Podman socket, a folder that holds it, or `use_api_socket`) and `compose-cap-add` fail a run;
+  `compose-cap-drop` and `compose-read-only` are warnings.
 - A logo, a favicon for the docs page and colour tokens, built from `brand/brand.yaml`.
 - **`check` without a file name checks every Dockerfile** in the folder and below that git does not ignore
   (`Dockerfile`, `Dockerfile.*`, `Containerfile`, `*.Dockerfile`), and `--fix` fixes them. It checked `./Dockerfile`

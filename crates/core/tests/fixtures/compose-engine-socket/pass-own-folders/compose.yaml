@@ -1,0 +1,9 @@
+services:
+  app:
+    image: example.com/app:1
+    volumes:
+      - /var/run/app:/var/run/app
+      - data:/var/run
+      - ./run:/run
+volumes:
+  data:

@@ -70,6 +70,11 @@ comment above the service or key: `# docker-checks: ignore=compose-limits <reaso
 | `compose-config` | a combination that does not parse, or names something that is not there |
 | `compose-merge-ports` | one host port taken twice, or an override that added to `ports` instead of `!override` |
 | `compose-ports-open` | a port published without a host address (a warning: it does not fail the run) |
+| `compose-privileged` | a privileged container |
+| `compose-engine-socket` | the Docker or Podman socket mounted, also through a parent folder, or `use_api_socket` |
+| `compose-cap-add` | an added capability that reaches the host, such as `SYS_ADMIN` |
+| `compose-cap-drop` | no `cap_drop` (a warning) |
+| `compose-read-only` | a writable root file system (a warning) |
 | `compose-limits` | a long-running service without memory and process limits or a log size cap |
 | `compose-ready` | waiting for a database without `service_healthy`, or a database without a health check |
 | `compose-obsolete` | the `version` key (safe fix: `--fix` removes it) |

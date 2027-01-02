@@ -1,0 +1,5 @@
+services:
+  app:
+    image: example.com/app:1
+    volumes:
+      - ${XDG_RUNTIME_DIR}/podman/podman.sock:/run/engine.sock
